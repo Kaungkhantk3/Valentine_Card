@@ -1,3 +1,4 @@
+// [wp3] Superseded by ../editor (see editor/EditorPage.tsx); no longer imported. Kept for reference.
 import React, { useMemo, useRef } from "react";
 import { SHAPES } from "../shapes";
 import type { PhotoState, StickerLayer, TextStyle, TextLayer } from "../types";

@@ -1,3 +1,4 @@
+// [wp3] Superseded by ../editor (see editor/EditorPage.tsx); no longer imported. Kept for reference.
 import { Plus, Trash2 } from "lucide-react";
 import type { PanelSnap, TextStyle } from "../types";
 

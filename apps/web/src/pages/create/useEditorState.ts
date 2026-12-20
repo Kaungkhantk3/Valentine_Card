@@ -1,3 +1,4 @@
+// [wp3] Superseded by ./editor (see editor/EditorPage.tsx); no longer imported. Kept for reference.
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { templates } from "./templates";
