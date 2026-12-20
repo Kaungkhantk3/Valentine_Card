@@ -1,20 +1,16 @@
 import { useEffect, useMemo, useRef, useState, Suspense, lazy } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Heart, Sparkles } from "lucide-react";
-import { SHAPES } from "./create/shapes";
 // import { templates } from "./create/templates"; // [shared] via getTemplate()
 import type { RevealType } from "./reveal";
-import { safeUrl } from "../lib/safeUrl";
+import CardRenderer from "../components/CardRenderer";
+import CardUnavailable from "../components/CardUnavailable";
 import {
   CardError,
-  PREVIEW_W,
-  fontClass,
   getCard,
-  getPhotoForFrame as getPhotoForFrameShared,
   getTemplate,
   isAbortError,
   type Card,
-  type FitMode,
 } from "../lib/card";
 
 // Lazy load reveal components - only loaded when needed
@@ -204,9 +200,10 @@ export default function ReceiverPage() {
 
   const tpl = useMemo(() => getTemplate(card?.templateId), [card?.templateId]);
 
-  function getPhotoForFrame(frameIndex: number) {
-    return card ? getPhotoForFrameShared(card, frameIndex) : null;
-  }
+  // [view-only] now done inside CardRenderer
+  // function getPhotoForFrame(frameIndex: number) {
+  //   return card ? getPhotoForFrameShared(card, frameIndex) : null;
+  // }
 
   // [receiver] replaced: two fetch effects (mount + "refetch when showing the
   // card") with no abort, no not-found/error state and an unvalidated revealType.
@@ -333,41 +330,13 @@ export default function ReceiverPage() {
         </div>
       )}
 
-      {status === "notFound" && (
-        <div className="relative z-10 max-w-sm mx-6 rounded-3xl bg-white/80 border border-white shadow-xl p-8 text-center animate-fadeIn">
-          <div className="text-5xl mb-4">💌</div>
-          <h2 className="text-2xl font-bold text-pink-600 mb-2">
-            This card isn&apos;t available
-          </h2>
-          <p className="text-slate-600 mb-6">
-            The link may be wrong, or the card has expired or been removed by
-            its creator.
-          </p>
-          <button
-            onClick={() => navigate("/")}
-            className="px-6 py-3 bg-gradient-to-r from-pink-500 to-pink-600 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all hover:scale-105"
-          >
-            Create your own card 💌
-          </button>
-        </div>
-      )}
+      {status === "notFound" && <CardUnavailable variant="notFound" />}
 
       {status === "error" && (
-        <div className="relative z-10 max-w-sm mx-6 rounded-3xl bg-white/80 border border-white shadow-xl p-8 text-center animate-fadeIn">
-          <div className="text-5xl mb-4">📡</div>
-          <h2 className="text-2xl font-bold text-pink-600 mb-2">
-            Couldn&apos;t load the card
-          </h2>
-          <p className="text-slate-600 mb-6">
-            Please check your connection and try again.
-          </p>
-          <button
-            onClick={() => setReloadKey((k) => k + 1)}
-            className="px-6 py-3 bg-gradient-to-r from-pink-500 to-pink-600 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all hover:scale-105"
-          >
-            Try again
-          </button>
-        </div>
+        <CardUnavailable
+          variant="error"
+          onRetry={() => setReloadKey((k) => k + 1)}
+        />
       )}
 
       {/* Only render confetti when card is shown - lazy load */}
@@ -499,241 +468,22 @@ export default function ReceiverPage() {
           </h2>
 
           <div className="mx-auto mb-8" style={{ width: "320px" }}>
-            <div className="w-full aspect-[9/16] rounded-2xl shadow-2xl overflow-visible bg-white card-appear relative">
-              {status === "loading" ? (
-                <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-blue-300 via-pink-200 to-purple-300">
-                  <div className="text-white">Loading your card...</div>
-                </div>
-              ) : card ? (
-                <>
-                  <img
-                    src={tpl.backgroundSrc}
-                    alt="template"
-                    style={{
-                      position: "absolute",
-                      inset: 0,
-                      width: "100%",
-                      height: "100%",
-                      objectFit: "cover",
-                    }}
-                  />
-
-                  <svg
-                    viewBox="0 0 1080 1920"
-                    style={{
-                      position: "absolute",
-                      inset: 0,
-                      width: "100%",
-                      height: "100%",
-                    }}
-                  >
-                    <defs>
-                      {(tpl.frames ?? []).map((fr, i) => {
-                        const p = getPhotoForFrame(i);
-                        if (!p || fr.kind !== "path") return null;
-                        return (
-                          <clipPath key={i} id={`frameClip-${i}`}>
-                            <path
-                              d={SHAPES[p.shape].svgPath}
-                              transform={`translate(${fr.x}, ${fr.y}) scale(${
-                                fr.w / 100
-                              }, ${fr.h / 100})`}
-                            />
-                          </clipPath>
-                        );
-                      })}
-                    </defs>
-
-                    {(tpl.frames ?? []).map((fr, i) => {
-                      const p = getPhotoForFrame(i);
-                      if (!p || fr.kind !== "path") return null;
-
-                      const fit: FitMode = (p.fit ?? "cover") as FitMode;
-                      const previewFactor = 1080 / PREVIEW_W;
-
-                      return (
-                        <image
-                          key={i}
-                          href={safeUrl(p.url)}
-                          x={fr.x}
-                          y={fr.y}
-                          width={fr.w}
-                          height={fr.h}
-                          preserveAspectRatio={
-                            fit === "contain"
-                              ? "xMidYMid meet"
-                              : "xMidYMid slice"
-                          }
-                          clipPath={`url(#frameClip-${i})`}
-                          style={{
-                            transformOrigin: `${fr.x + fr.w / 2}px ${
-                              fr.y + fr.h / 2
-                            }px`,
-                            transform: `translate(${p.x * previewFactor}px, ${
-                              p.y * previewFactor
-                            }px) rotate(${p.rotate}deg) scale(${p.scale})`,
-                          }}
-                        />
-                      );
-                    })}
-                  </svg>
-
-                  {/* SVG defs for free-placement photo shapes */}
-                  {(!tpl.frames || tpl.frames.length === 0) && (
-                    <svg
-                      style={{
-                        position: "absolute",
-                        width: 0,
-                        height: 0,
-                        pointerEvents: "none",
-                      }}
-                    >
-                      <defs>
-                        {card.photos?.map((p) => {
-                          const shape = SHAPES[p.shape];
-                          return (
-                            <clipPath
-                              key={`clip-${p.id}`}
-                              id={`freePlacementClip-${p.id}`}
-                            >
-                              <path d={shape.svgPath} transform="scale(2, 2)" />
-                            </clipPath>
-                          );
-                        })}
-                      </defs>
-                    </svg>
-                  )}
-
-                  {/* Free-placement photos (for templates without frames like t7, t8) */}
-                  {(!tpl.frames || tpl.frames.length === 0) &&
-                    card.photos
-                      ?.slice()
-                      .sort((a, b) => (a.frameIndex ?? 0) - (b.frameIndex ?? 0))
-                      .map((p) => {
-                        const previewFactor = 1080 / PREVIEW_W;
-                        return (
-                          <img
-                            key={p.id}
-                            src={safeUrl(p.url)}
-                            alt=""
-                            draggable={false}
-                            style={{
-                              position: "absolute",
-                              left: "50%",
-                              top: "50%",
-                              width: 200,
-                              height: 200,
-                              transform: `translate(calc(-50% + ${p.x * previewFactor}px), calc(-50% + ${p.y * previewFactor}px)) rotate(${p.rotate}deg) scale(${p.scale})`,
-                              transformOrigin: "center",
-                              pointerEvents: "none",
-                              zIndex: 15,
-                              objectFit: "cover",
-                              clipPath: `url(#freePlacementClip-${p.id})`,
-                            }}
-                          />
-                        );
-                      })}
-
-                  {/* Stickers */}
-                  {card.stickers
-                    ?.slice()
-                    .sort((a, b) => (a.z ?? 0) - (b.z ?? 0))
-                    .map((s) => {
-                      const previewFactor = 1080 / PREVIEW_W;
-                      return (
-                        <img
-                          key={s.id}
-                          src={safeUrl(s.src)}
-                          alt=""
-                          draggable={false}
-                          style={{
-                            position: "absolute",
-                            left: "50%",
-                            top: "50%",
-                            width: 110,
-                            height: 110,
-                            transform: `translate(calc(-50% + ${s.x / previewFactor}px), calc(-50% + ${s.y / previewFactor}px)) rotate(${s.rotate}deg) scale(${s.scale})`,
-                            transformOrigin: "center",
-                            pointerEvents: "none",
-                            zIndex: 20 + (s.z ?? 0),
-                          }}
-                        />
-                      );
-                    })}
-
-                  {/* Text layers */}
-                  {card.textLayers
-                    ?.slice()
-                    .sort((a, b) => (a.z ?? 0) - (b.z ?? 0))
-                    .map((t) => {
-                      const previewFactor = 1080 / PREVIEW_W;
-                      return (
-                        <div
-                          key={t.id}
-                          style={{
-                            position: "absolute",
-                            left: "50%",
-                            top: "50%",
-                            transform: `translate(calc(-50% + ${t.x / previewFactor}px), calc(-50% + ${t.y / previewFactor}px)) rotate(${t.rotate}deg) scale(${t.scale})`,
-                            transformOrigin: "center",
-                            textAlign: "center",
-                            color: t.color,
-                            fontSize: 16,
-                            fontWeight: 700,
-                            textShadow: "0 2px 10px rgba(0,0,0,0.6)",
-                            pointerEvents: "none",
-                            zIndex: 30 + (t.z ?? 0),
-                            maxWidth: "280px",
-                            wordWrap: "break-word",
-                            overflowWrap: "break-word",
-                            padding: "0 8px",
-                          }}
-                          className={
-                            fontClass[t.style as keyof typeof fontClass]
-                          }
-                        >
-                          {t.content}
-                        </div>
-                      );
-                    })}
-
-                  {/* Fallback message text (only if no text layers) */}
-                  {!card.textLayers || card.textLayers.length === 0 ? (
-                    <div
-                      style={{
-                        position: "absolute",
-                        left: 16,
-                        right: 16,
-                        bottom: 28,
-                        textAlign: "center",
-                        color: card.textColor ?? "white",
-                        fontSize: 16,
-                        fontWeight: 700,
-                        textShadow: "0 2px 10px rgba(0,0,0,0.6)",
-                        pointerEvents: "none",
-                      }}
-                      className={
-                        fontClass[
-                          (card.textStyle ?? "modern") as keyof typeof fontClass
-                        ]
-                      }
-                    >
-                      {card.message}
-                    </div>
-                  ) : null}
-                </>
-              ) : (
-                <div className="w-full h-full bg-gradient-to-br from-blue-300 via-pink-200 to-purple-300 flex items-center justify-center">
-                  <div className="text-center text-white">
-                    <p className="font-bold text-lg">Card not found</p>
-                  </div>
-                </div>
-              )}
-            </div>
+            {/* [view-only] card stage extracted to components/CardRenderer (old markup kept, commented, at the end of this file) */}
+            {card && (
+              <CardRenderer
+                card={card}
+                template={tpl}
+                className="w-full aspect-[9/16] rounded-2xl shadow-2xl overflow-visible bg-white card-appear relative"
+              />
+            )}
           </div>
 
           <button
-            onClick={() => navigate(`/c/${slug}`)}
+            // [view-only] always open the read-only page (even for the creator)
+            // onClick={() => navigate(`/c/${slug}`)}
+            onClick={() =>
+              navigate(`/c/${encodeURIComponent(slug ?? "")}?view=1`)
+            }
             className="px-8 py-4 bg-gradient-to-r from-pink-500 to-pink-600 text-white font-bold rounded-full shadow-xl hover:shadow-2xl transition-all hover:scale-105 text-lg"
           >
             View Full Card ✨
@@ -910,3 +660,274 @@ export default function ReceiverPage() {
     </div>
   );
 }
+
+// [view-only] previous inline card stage, replaced by <CardRenderer /> above:
+//             <div className="w-full aspect-[9/16] rounded-2xl shadow-2xl overflow-visible bg-white card-appear relative">
+//               {status === "loading" ? (
+//                 <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-blue-300 via-pink-200 to-purple-300">
+//                   <div className="text-white">Loading your card...</div>
+//                 </div>
+//               ) : card ? (
+//                 <>
+//                   <img
+//                     src={tpl.backgroundSrc}
+//                     alt="template"
+//                     style={{
+//                       position: "absolute",
+//                       inset: 0,
+//                       width: "100%",
+//                       height: "100%",
+//                       objectFit: "cover",
+//                     }}
+//                   />
+//
+//                   <svg
+//                     viewBox="0 0 1080 1920"
+//                     style={{
+//                       position: "absolute",
+//                       inset: 0,
+//                       width: "100%",
+//                       height: "100%",
+//                     }}
+//                   >
+//                     <defs>
+//                       {(tpl.frames ?? []).map((fr, i) => {
+//                         const p = getPhotoForFrame(i);
+//                         if (!p || fr.kind !== "path") return null;
+//                         return (
+//                           <clipPath key={i} id={`frameClip-${i}`}>
+//                             <path
+//                               d={SHAPES[p.shape].svgPath}
+//                               transform={`translate(${fr.x}, ${fr.y}) scale(${
+//                                 fr.w / 100
+//                               }, ${fr.h / 100})`}
+//                             />
+//                           </clipPath>
+//                         );
+//                       })}
+//                     </defs>
+//
+//                     {(tpl.frames ?? []).map((fr, i) => {
+//                       const p = getPhotoForFrame(i);
+//                       if (!p || fr.kind !== "path") return null;
+//
+//                       const fit: FitMode = (p.fit ?? "cover") as FitMode;
+//                       const previewFactor = 1080 / PREVIEW_W;
+//
+//                       return (
+//                         <image
+//                           key={i}
+//                           href={safeUrl(p.url)}
+//                           x={fr.x}
+//                           y={fr.y}
+//                           width={fr.w}
+//                           height={fr.h}
+//                           preserveAspectRatio={
+//                             fit === "contain"
+//                               ? "xMidYMid meet"
+//                               : "xMidYMid slice"
+//                           }
+//                           clipPath={`url(#frameClip-${i})`}
+//                           style={{
+//                             transformOrigin: `${fr.x + fr.w / 2}px ${
+//                               fr.y + fr.h / 2
+//                             }px`,
+//                             transform: `translate(${p.x * previewFactor}px, ${
+//                               p.y * previewFactor
+//                             }px) rotate(${p.rotate}deg) scale(${p.scale})`,
+//                           }}
+//                         />
+//                       );
+//                     })}
+//                   </svg>
+//
+//                   {/* SVG defs for free-placement photo shapes */}
+//                   {(!tpl.frames || tpl.frames.length === 0) && (
+//                     <svg
+//                       style={{
+//                         position: "absolute",
+//                         width: 0,
+//                         height: 0,
+//                         pointerEvents: "none",
+//                       }}
+//                     >
+//                       <defs>
+//                         {card.photos?.map((p) => {
+//                           const shape = SHAPES[p.shape];
+//                           return (
+//                             <clipPath
+//                               key={`clip-${p.id}`}
+//                               id={`freePlacementClip-${p.id}`}
+//                             >
+//                               <path d={shape.svgPath} transform="scale(2, 2)" />
+//                             </clipPath>
+//                           );
+//                         })}
+//                       </defs>
+//                     </svg>
+//                   )}
+//
+//                   {/* Free-placement photos (for templates without frames like t7, t8) */}
+//                   {(!tpl.frames || tpl.frames.length === 0) &&
+//                     card.photos
+//                       ?.slice()
+//                       .sort((a, b) => (a.frameIndex ?? 0) - (b.frameIndex ?? 0))
+//                       .map((p) => {
+//                         const previewFactor = 1080 / PREVIEW_W;
+//                         return (
+//                           <img
+//                             key={p.id}
+//                             src={safeUrl(p.url)}
+//                             alt=""
+//                             draggable={false}
+//                             style={{
+//                               position: "absolute",
+//                               left: "50%",
+//                               top: "50%",
+//                               width: 200,
+//                               height: 200,
+//                               transform: `translate(calc(-50% + ${p.x * previewFactor}px), calc(-50% + ${p.y * previewFactor}px)) rotate(${p.rotate}deg) scale(${p.scale})`,
+//                               transformOrigin: "center",
+//                               pointerEvents: "none",
+//                               zIndex: 15,
+//                               objectFit: "cover",
+//                               clipPath: `url(#freePlacementClip-${p.id})`,
+//                             }}
+//                           />
+//                         );
+//                       })}
+//
+//                   {/* Stickers */}
+//                   {card.stickers
+//                     ?.slice()
+//                     .sort((a, b) => (a.z ?? 0) - (b.z ?? 0))
+//                     .map((s) => {
+//                       const previewFactor = 1080 / PREVIEW_W;
+//                       return (
+//                         <img
+//                           key={s.id}
+//                           src={safeUrl(s.src)}
+//                           alt=""
+//                           draggable={false}
+//                           style={{
+//                             position: "absolute",
+//                             left: "50%",
+//                             top: "50%",
+//                             width: 110,
+//                             height: 110,
+//                             transform: `translate(calc(-50% + ${s.x / previewFactor}px), calc(-50% + ${s.y / previewFactor}px)) rotate(${s.rotate}deg) scale(${s.scale})`,
+//                             transformOrigin: "center",
+//                             pointerEvents: "none",
+//                             zIndex: 20 + (s.z ?? 0),
+//                           }}
+//                         />
+//                       );
+//                     })}
+//
+//                   {/* Text layers */}
+//                   {card.textLayers
+//                     ?.slice()
+//                     .sort((a, b) => (a.z ?? 0) - (b.z ?? 0))
+//                     .map((t) => {
+//                       const previewFactor = 1080 / PREVIEW_W;
+//                       return (
+//                         <div
+//                           key={t.id}
+//                           style={{
+//                             position: "absolute",
+//                             left: "50%",
+//                             top: "50%",
+//                             transform: `translate(calc(-50% + ${t.x / previewFactor}px), calc(-50% + ${t.y / previewFactor}px)) rotate(${t.rotate}deg) scale(${t.scale})`,
+//                             transformOrigin: "center",
+//                             textAlign: "center",
+//                             color: t.color,
+//                             fontSize: 16,
+//                             fontWeight: 700,
+//                             textShadow: "0 2px 10px rgba(0,0,0,0.6)",
+//                             pointerEvents: "none",
+//                             zIndex: 30 + (t.z ?? 0),
+//                             maxWidth: "280px",
+//                             wordWrap: "break-word",
+//                             overflowWrap: "break-word",
+//                             padding: "0 8px",
+//                           }}
+//                           className={
+//                             fontClass[t.style as keyof typeof fontClass]
+//                           }
+//                         >
+//                           {t.content}
+//                         </div>
+//                       );
+//                     })}
+//
+//                   {/* Fallback message text (only if no text layers) */}
+//                   {!card.textLayers || card.textLayers.length === 0 ? (
+//                     <div
+//                       style={{
+//                         position: "absolute",
+//                         left: 16,
+//                         right: 16,
+//                         bottom: 28,
+//                         textAlign: "center",
+//                         color: card.textColor ?? "white",
+//                         fontSize: 16,
+//                         fontWeight: 700,
+//                         textShadow: "0 2px 10px rgba(0,0,0,0.6)",
+//                         pointerEvents: "none",
+//                       }}
+//                       className={
+//                         fontClass[
+//                           (card.textStyle ?? "modern") as keyof typeof fontClass
+//                         ]
+//                       }
+//                     >
+//                       {card.message}
+//                     </div>
+//                   ) : null}
+//                 </>
+//               ) : (
+//                 <div className="w-full h-full bg-gradient-to-br from-blue-300 via-pink-200 to-purple-300 flex items-center justify-center">
+//                   <div className="text-center text-white">
+//                     <p className="font-bold text-lg">Card not found</p>
+//                   </div>
+//                 </div>
+//               )}
+//             </div>
+
+// [view-only] previous inline not-found / error screens, now <CardUnavailable />:
+//       {status === "notFound" && (
+//         <div className="relative z-10 max-w-sm mx-6 rounded-3xl bg-white/80 border border-white shadow-xl p-8 text-center animate-fadeIn">
+//           <div className="text-5xl mb-4">💌</div>
+//           <h2 className="text-2xl font-bold text-pink-600 mb-2">
+//             This card isn&apos;t available
+//           </h2>
+//           <p className="text-slate-600 mb-6">
+//             The link may be wrong, or the card has expired or been removed by
+//             its creator.
+//           </p>
+//           <button
+//             onClick={() => navigate("/")}
+//             className="px-6 py-3 bg-gradient-to-r from-pink-500 to-pink-600 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all hover:scale-105"
+//           >
+//             Create your own card 💌
+//           </button>
+//         </div>
+//       )}
+//
+//       {status === "error" && (
+//         <div className="relative z-10 max-w-sm mx-6 rounded-3xl bg-white/80 border border-white shadow-xl p-8 text-center animate-fadeIn">
+//           <div className="text-5xl mb-4">📡</div>
+//           <h2 className="text-2xl font-bold text-pink-600 mb-2">
+//             Couldn&apos;t load the card
+//           </h2>
+//           <p className="text-slate-600 mb-6">
+//             Please check your connection and try again.
+//           </p>
+//           <button
+//             onClick={() => setReloadKey((k) => k + 1)}
+//             className="px-6 py-3 bg-gradient-to-r from-pink-500 to-pink-600 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all hover:scale-105"
+//           >
+//             Try again
+//           </button>
+//         </div>
+//       )}

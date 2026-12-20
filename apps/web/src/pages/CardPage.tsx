@@ -1,10 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
+import { Heart } from "lucide-react";
 import { templates } from "./create/templates";
 import ExportPage from "./ExportPage";
 import ManageLink from "../components/ManageLink";
 import { buildManageUrl, getCardToken } from "../lib/cardToken";
-import { getCard, isAbortError, type Card, type CardPhoto } from "../lib/card";
+import {
+  CardError,
+  getCard,
+  isAbortError,
+  type Card,
+  type CardPhoto,
+} from "../lib/card";
+import CardUnavailable from "../components/CardUnavailable";
+import CardViewPage from "./CardViewPage";
+
+type LoadStatus = "loading" | "notFound" | "ready" | "error";
 import { downloadCardImage } from "../lib/renderCard";
 
 /* [shared] API/PREVIEW_W/fontClass now come from lib/card.ts
@@ -125,9 +136,23 @@ type Card = {
 
 export default function CardPage() {
   const { slug } = useParams<{ slug: string }>();
+  const [searchParams] = useSearchParams();
   const [card, setCard] = useState<Card | null>(null);
-  const [error, setError] = useState<string>("");
-  const [loading, setLoading] = useState(true);
+  // const [error, setError] = useState<string>(""); // [view-only] replaced by `loaded`
+  // const [loading, setLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
+  // Result of the latest finished request, tagged with what it was for, so a
+  // slug change or retry reads as "loading" without a synchronous setState.
+  const [loaded, setLoaded] = useState<{ key: string; status: LoadStatus }>({
+    key: "",
+    status: "loading",
+  });
+  const requestKey = `${slug ?? ""}#${reloadKey}`;
+  const status: LoadStatus = !slug
+    ? "notFound"
+    : loaded.key === requestKey
+      ? loaded.status
+      : "loading";
   const [exporting, setExporting] = useState(false);
 
   const tpl = useMemo(() => {
@@ -181,22 +206,45 @@ export default function CardPage() {
   //   }
   //   if (slug) run();
   // }, [slug]);
+  // [view-only] replaced: error/loading flags -> derived load status (+ retry)
+  // useEffect(() => {
+  //   if (!slug) return;
+  //   const ac = new AbortController();
+  //   setError("");
+  //   setLoading(true);
+  //   getCard(slug, { signal: ac.signal })
+  //     .then((c) => setCard(c))
+  //     .catch((e: unknown) => {
+  //       if (isAbortError(e)) return;
+  //       setError(e instanceof Error ? e.message : "Unknown error");
+  //     })
+  //     .finally(() => {
+  //       if (!ac.signal.aborted) setLoading(false);
+  //     });
+  //   return () => ac.abort();
+  // }, [slug]);
   useEffect(() => {
     if (!slug) return;
+    const key = `${slug}#${reloadKey}`;
     const ac = new AbortController();
-    setError("");
-    setLoading(true);
     getCard(slug, { signal: ac.signal })
-      .then((c) => setCard(c))
+      .then((c) => {
+        setCard(c);
+        setLoaded({ key, status: "ready" });
+      })
       .catch((e: unknown) => {
         if (isAbortError(e)) return;
-        setError(e instanceof Error ? e.message : "Unknown error");
-      })
-      .finally(() => {
-        if (!ac.signal.aborted) setLoading(false);
+        setLoaded({
+          key,
+          status:
+            e instanceof CardError &&
+            (e.kind === "notFound" || e.kind === "gone")
+              ? "notFound"
+              : "error",
+        });
       });
     return () => ac.abort();
-  }, [slug]);
+  }, [slug, reloadKey]);
 
   // [render] replaced by renderCardToCanvas() in lib/renderCard.ts: the old
   // export multiplied sticker x/y by the preview factor (stickers are stored
@@ -486,10 +534,38 @@ export default function CardPage() {
     }
   }
 
+  // [view-only] owner page only for the creator (token on this device) unless
+  // ?view=1 asks for the read-only page (ReceiverPage "View Full Card").
+  const isOwner = !!manageUrl && searchParams.get("view") !== "1";
+
+  if (status === "loading") {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-gradient-to-br from-pink-100 via-pink-50 to-purple-100 text-pink-600">
+        <Heart className="w-12 h-12 fill-pink-500 text-pink-500 animate-pulse" />
+        <p className="font-semibold">Loading card...</p>
+      </div>
+    );
+  }
+
+  if (status !== "ready" || !card) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-pink-100 via-pink-50 to-purple-100">
+        <CardUnavailable
+          variant={status === "error" ? "error" : "notFound"}
+          onRetry={() => setReloadKey((k) => k + 1)}
+        />
+      </div>
+    );
+  }
+
+  if (!isOwner) {
+    return <CardViewPage card={card} template={tpl} />;
+  }
+
   return (
     <div>
-      {loading && <div>Loading...</div>}
-      {error && <div style={{ color: "crimson" }}>{error}</div>}
+      {/* {loading && <div>Loading...</div>} */}
+      {/* {error && <div style={{ color: "crimson" }}>{error}</div>} */}
 
       {card && (
         <ExportPage
