@@ -7,6 +7,7 @@ import helmet from "helmet";
 // import dotenv from "dotenv"; // [hardening] moved to ./env (loaded first)
 import { Prisma, PrismaClient } from "@prisma/client";
 // import { z } from "zod"; // [hardening] schemas moved to ./lib/validation
+import { z } from "zod"; // used for small route-level schemas (parentSlug) and typing
 // import crypto from "crypto"; // [hardening] token helpers live in ./lib/tokens
 import multer from "multer";
 import { Client as MinioClient } from "minio";
@@ -523,7 +524,21 @@ app.get("/health", (_req, res) => {
 const CardContentSchema = buildCardContentSchema((url) =>
   isAllowedPhotoUrl(url, PUBLIC_BASE, BUCKET),
 );
-const CreateCardSchema = CardContentSchema;
+// const CreateCardSchema = CardContentSchema; // [hardening] now also accepts parentSlug
+const SlugSchema = z.string().regex(/^[A-Za-z0-9_-]{1,32}$/);
+const CreateCardSchema = CardContentSchema.extend({
+  // Optional: the card this one replies to. Ignored unless it is public.
+  parentSlug: SlugSchema.optional(),
+});
+
+/** Parses a request body or throws 400 with the flattened zod errors. */
+function parseBody<T extends z.ZodType>(schema: T, body: unknown): z.infer<T> {
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    throw new HttpError(400, "Validation error", z.flattenError(parsed.error));
+  }
+  return parsed.data;
+}
 
 // [hardening] slug/token helpers moved to ./lib/tokens (slug is now 16 bytes)
 // function makeSlug() {
@@ -816,14 +831,23 @@ const publicCardSelect = {
 
 app.post("/cards", createCardLimiter, async (req, res, next) => {
   try {
-    const parsed = CreateCardSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({ error: parsed.error.flatten() });
-    }
+    // const parsed = CreateCardSchema.safeParse(req.body); // [hardening] -> parseBody (same 400 shape)
+    // if (!parsed.success) {
+    //   return res.status(400).json({ error: parsed.error.flatten() });
+    // }
+    const data = parseBody(CreateCardSchema, req.body);
 
     const { scalars, photoRows, stickerRows, textLayerRows } =
-      toCardWriteData(parsed.data);
+      toCardWriteData(data);
     const editToken = makeEditToken();
+
+    // Reply link: only to an existing, publicly visible card.
+    const parent = data.parentSlug
+      ? await prisma.card.findFirst({
+          where: publicCardWhere(data.parentSlug),
+          select: { id: true },
+        })
+      : null;
 
     // Rely on the UNIQUE(slug) constraint instead of check-then-insert;
     // on a collision only the slug is regenerated.
@@ -837,6 +861,7 @@ app.post("/cards", createCardLimiter, async (req, res, next) => {
             // editToken,
             editToken: null,
             editTokenHash: hashToken(editToken),
+            ...(parent ? { parent: { connect: { id: parent.id } } } : {}),
             photos: { create: photoRows },
             stickers: { create: stickerRows },
             textLayers: { create: textLayerRows },
@@ -908,6 +933,126 @@ app.get("/cards/:slug", async (req, res, next) => {
 });
 
 // ============================================
+// OWNER ENDPOINTS (Bearer edit token)
+// ============================================
+// Status codes: 401 missing/invalid token, 404 unknown slug,
+// 403 valid token for a different card, 409 card is deleted/blocked.
+
+// Owner writes: 30 per 15 minutes per IP (edits are cheap; separate budget from creates).
+const ownerWriteLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  message: { error: "Too many edits, please try again later." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const manageCardSelect = {
+  ...publicCardSelect,
+  status: true,
+  expiresAt: true,
+  updatedAt: true,
+  parent: { select: { slug: true } },
+} satisfies Prisma.CardSelect;
+
+/** Resolves :slug and checks the Bearer token owns it. Throws HttpError. */
+async function requireOwnedCard(req: express.Request) {
+  const slug = req.params.slug;
+  if (typeof slug !== "string" || !SlugSchema.safeParse(slug).success) {
+    throw new HttpError(404, "Not found");
+  }
+  if (!extractBearerToken(req.headers.authorization)) {
+    throw new HttpError(401, "Missing or invalid edit token");
+  }
+  const target = await prisma.card.findUnique({
+    where: { slug },
+    select: { id: true, status: true },
+  });
+  if (!target) throw new HttpError(404, "Not found");
+
+  const owner = await authenticateCard(req);
+  if (!owner) throw new HttpError(401, "Missing or invalid edit token");
+  if (owner.id !== target.id) {
+    throw new HttpError(403, "Token does not belong to this card");
+  }
+  return target;
+}
+
+function assertEditable(status: string) {
+  if (status === "DELETED" || status === "BLOCKED") {
+    throw new HttpError(409, `Card is ${status.toLowerCase()}`);
+  }
+}
+
+app.get("/cards/:slug/manage", async (req, res, next) => {
+  try {
+    const target = await requireOwnedCard(req);
+    const card = await prisma.card.findUnique({
+      where: { id: target.id },
+      select: manageCardSelect,
+    });
+    res.set("Cache-Control", "no-store");
+    res.json(card);
+  } catch (e) {
+    next(e);
+  }
+});
+
+app.put("/cards/:slug", ownerWriteLimiter, async (req, res, next) => {
+  try {
+    const target = await requireOwnedCard(req);
+    assertEditable(target.status);
+
+    // Same schema + mapping as create (parentSlug is not editable).
+    const data = parseBody(CardContentSchema, req.body);
+    const { scalars, photoRows, stickerRows, textLayerRows } =
+      toCardWriteData(data);
+
+    // Replace children atomically; updatedAt is bumped by @updatedAt.
+    const card = await prisma.$transaction(async (tx) => {
+      await tx.cardPhoto.deleteMany({ where: { cardId: target.id } });
+      await tx.cardSticker.deleteMany({ where: { cardId: target.id } });
+      await tx.cardTextLayer.deleteMany({ where: { cardId: target.id } });
+      return tx.card.update({
+        where: { id: target.id },
+        data: {
+          ...scalars,
+          photos: { create: photoRows },
+          stickers: { create: stickerRows },
+          textLayers: { create: textLayerRows },
+        },
+        select: manageCardSelect,
+      });
+    });
+
+    res.set("Cache-Control", "no-store");
+    res.json(card);
+  } catch (e) {
+    next(e);
+  }
+});
+
+app.delete("/cards/:slug", ownerWriteLimiter, async (req, res, next) => {
+  try {
+    const target = await requireOwnedCard(req);
+    if (target.status === "BLOCKED") {
+      throw new HttpError(409, "Card is blocked");
+    }
+    // Soft delete only: the row (and uploaded media references) are kept.
+    if (target.status !== "DELETED") {
+      await prisma.card.update({
+        where: { id: target.id },
+        data: { status: "DELETED" },
+      });
+    }
+    res.set("Cache-Control", "no-store");
+    res.status(204).end();
+  } catch (e) {
+    next(e);
+  }
+});
+
+// ============================================
 // GLOBAL ERROR HANDLER - Must be LAST middleware
 // ============================================
 
@@ -931,7 +1076,7 @@ app.use(
     // Expected client errors (validation, auth, bad uploads): no stack logging.
     if (err instanceof HttpError) {
       return res.status(err.statusCode).json({
-        error: err.message,
+        error: err.details ?? err.message,
         statusCode: err.statusCode,
       });
     }
