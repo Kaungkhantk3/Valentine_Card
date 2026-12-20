@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Heart, Key } from "lucide-react";
 import type { RevealMechanismProps } from "./types";
 
@@ -13,6 +13,17 @@ export default function BreakHeart({ onUnlock }: RevealMechanismProps) {
   const animationFrameRef = useRef<number | null>(null);
   const keyPosRef = useRef({ x: 0, y: 200 });
   const initialPosRef = useRef({ pointerX: 0, pointerY: 0, keyX: 0, keyY: 0 });
+  // Pending timers (cleared on unmount) + one-shot unlock guard.
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const unlockStartedRef = useRef(false);
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      timers.forEach(clearTimeout);
+      if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
+    };
+  }, []);
 
   const handlePointerDown = (e: React.PointerEvent) => {
     e.preventDefault();
@@ -67,16 +78,24 @@ export default function BreakHeart({ onUnlock }: RevealMechanismProps) {
         const dy = lockCenterY - keyCenterY;
         const distance = Math.sqrt(dx * dx + dy * dy);
 
-        if (distance < 50) {
+        if (distance < 50 && !unlockStartedRef.current) {
           // Key is close to lock - unlock!
+          unlockStartedRef.current = true;
           setIsUnlocking(true);
           setIsDragging(false);
-          setTimeout(() => {
-            setHasUnlocked(true);
+          // [cleanup] timers are now tracked so they can't fire after unmount
+          // setTimeout(() => {
+          //   setHasUnlocked(true);
+          //   setTimeout(() => {
+          //     onUnlock();
+          //   }, 1000);
+          // }, 800);
+          timersRef.current.push(
             setTimeout(() => {
-              onUnlock();
-            }, 1000);
-          }, 800);
+              setHasUnlocked(true);
+              timersRef.current.push(setTimeout(() => onUnlock(), 1000));
+            }, 800),
+          );
         }
       }
     });

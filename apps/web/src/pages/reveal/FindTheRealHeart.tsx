@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Heart } from "lucide-react";
 import type { RevealMechanismProps } from "./types";
 
@@ -47,6 +47,16 @@ export default function FindTheRealHeart({ onUnlock }: RevealMechanismProps) {
     setHearts(newHearts);
   }, []);
 
+  // Pending timers, cleared on unmount.
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => timers.forEach(clearTimeout);
+  }, []);
+  function later(fn: () => void, ms: number) {
+    timersRef.current.push(setTimeout(fn, ms));
+  }
+
   const handleHeartTap = (heartId: number) => {
     if (hasWon) return;
 
@@ -56,9 +66,11 @@ export default function FindTheRealHeart({ onUnlock }: RevealMechanismProps) {
     if (heart.isCorrect) {
       // Correct heart tapped!
       setHasWon(true);
-      setTimeout(() => {
-        onUnlock();
-      }, 800);
+      // [cleanup] tracked so it can't fire after unmount
+      // setTimeout(() => {
+      //   onUnlock();
+      // }, 800);
+      later(() => onUnlock(), 800);
     } else {
       // Wrong heart - shake it
       setHearts((prev) =>
@@ -66,7 +78,7 @@ export default function FindTheRealHeart({ onUnlock }: RevealMechanismProps) {
       );
 
       // Remove shake after animation
-      setTimeout(() => {
+      later(() => {
         setHearts((prev) =>
           prev.map((h) => (h.id === heartId ? { ...h, isShaking: false } : h)),
         );

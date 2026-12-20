@@ -17,6 +17,7 @@ export default function BringTogether({
   const [fixedPos] = useState<Position>({ x: 20, y: 50 }); // Left side, centered vertically
   const [hasSnapped, setHasSnapped] = useState(false);
   const animationFrameRef = useRef<number | null>(null);
+  const unlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentPosRef = useRef<Position>({ x: 80, y: 50 });
 
   // Calculate distance between two points
@@ -59,10 +60,13 @@ export default function BringTogether({
         setDragging(false);
         setMovablePos(fixedPos);
 
-        // Trigger unlock after animation
-        setTimeout(() => {
-          onUnlock();
-        }, 1000);
+        // Trigger unlock after animation (tracked so it can't fire after unmount)
+        // setTimeout(() => {
+        //   onUnlock();
+        // }, 1000);
+        if (unlockTimerRef.current === null) {
+          unlockTimerRef.current = setTimeout(() => onUnlock(), 1000);
+        }
       }
     });
   };
@@ -87,12 +91,13 @@ export default function BringTogether({
     setDragging(false);
   };
 
-  // Cleanup animation frame on unmount
+  // Cleanup animation frame + pending unlock timer on unmount
   useEffect(() => {
     return () => {
       if (animationFrameRef.current) {
         cancelAnimationFrame(animationFrameRef.current);
       }
+      if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
     };
   }, []);
 

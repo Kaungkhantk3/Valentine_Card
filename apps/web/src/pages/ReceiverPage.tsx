@@ -2,15 +2,18 @@ import { useEffect, useMemo, useRef, useState, Suspense, lazy } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Heart, Sparkles } from "lucide-react";
 import { SHAPES } from "./create/shapes";
-import { templates } from "./create/templates";
+// import { templates } from "./create/templates"; // [shared] via getTemplate()
 import type { RevealType } from "./reveal";
 import { safeUrl } from "../lib/safeUrl";
 import {
-  API,
+  CardError,
   PREVIEW_W,
   fontClass,
+  getCard,
+  getPhotoForFrame as getPhotoForFrameShared,
+  getTemplate,
+  isAbortError,
   type Card,
-  type CardPhoto,
   type FitMode,
 } from "../lib/card";
 
@@ -126,6 +129,18 @@ const fontClass = {
 
 
 type Stage = "selector" | "reveal" | "envelope" | "opening" | "card";
+type LoadStatus = "loading" | "notFound" | "ready" | "error";
+
+const REVEAL_TYPES: readonly RevealType[] = [
+  "findHeart",
+  "bringTogether",
+  "scratchCard",
+  "breakHeart",
+];
+
+function isRevealType(v: unknown): v is RevealType {
+  return typeof v === "string" && (REVEAL_TYPES as readonly string[]).includes(v);
+}
 
 export default function ReceiverPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -134,87 +149,149 @@ export default function ReceiverPage() {
   const [stage, setStage] = useState<Stage>("selector");
   const [selectedReveal, setSelectedReveal] = useState<RevealType | null>(null);
   const [card, setCard] = useState<Card | null>(null);
-  const [cardLoading, setCardLoading] = useState(false);
-  const [cardFetched, setCardFetched] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  // Result of the latest finished request, tagged with what it was for, so a
+  // slug change or retry reads as "loading" without a synchronous setState.
+  const [loaded, setLoaded] = useState<{ key: string; status: LoadStatus }>({
+    key: "",
+    status: "loading",
+  });
+  const requestKey = `${slug ?? ""}#${reloadKey}`;
+  const status: LoadStatus = !slug
+    ? "notFound"
+    : loaded.key === requestKey
+      ? loaded.status
+      : "loading";
   const boomTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Random burst direction, picked once (was Math.random() during every render).
+  const [explodeVec] = useState(() => ({
+    tx: Math.cos(Math.random() * Math.PI * 2) * 200,
+    ty: Math.sin(Math.random() * Math.PI * 2) * 200,
+  }));
 
-  // Fetch card data on mount
+  // Single fetch (aborted on unmount / slug change). Re-runs on retry.
   useEffect(() => {
-    async function fetchCard() {
-      try {
-        setCardLoading(true);
-        const res = await fetch(`${API}/cards/${slug}`);
-        const json = await res.json();
-        if (res.ok) {
-          setCard(json);
-          setCardFetched(true);
-
-          // If creator set a reveal type, use it directly; otherwise show selector
-          if (json.revealType) {
-            setSelectedReveal(json.revealType as RevealType);
-            setStage("reveal");
-          } else {
-            setStage("selector");
-          }
+    if (!slug) return;
+    const key = `${slug}#${reloadKey}`;
+    const ac = new AbortController();
+    getCard(slug, { signal: ac.signal })
+      .then((c) => {
+        setCard(c);
+        setLoaded({ key, status: "ready" });
+        // If the creator set a (known) reveal type, use it; otherwise show selector
+        if (isRevealType(c.revealType)) {
+          setSelectedReveal(c.revealType);
+          setStage("reveal");
+        } else {
+          setSelectedReveal(null);
+          setStage("selector");
         }
-      } catch (err) {
-        console.error("Failed to fetch card:", err);
-      } finally {
-        setCardLoading(false);
-      }
-    }
+      })
+      .catch((e: unknown) => {
+        if (isAbortError(e)) return;
+        console.error("Failed to fetch card:", e);
+        setLoaded({
+          key,
+          status:
+            e instanceof CardError &&
+            (e.kind === "notFound" || e.kind === "gone")
+              ? "notFound"
+              : "error",
+        });
+      });
+    return () => ac.abort();
+  }, [slug, reloadKey]);
 
-    fetchCard();
-  }, [slug]);
-
-  // Refetch card data when showing the card (for backwards compatibility)
-  useEffect(() => {
-    if (stage !== "card" || cardFetched) return;
-
-    async function fetchCard() {
-      try {
-        setCardLoading(true);
-        const res = await fetch(`${API}/cards/${slug}`);
-        const json = await res.json();
-        if (res.ok) {
-          setCard(json);
-        }
-      } catch (err) {
-        console.error("Failed to fetch card:", err);
-      } finally {
-        setCardLoading(false);
-      }
-    }
-
-    fetchCard();
-  }, [stage, slug, cardFetched]);
-
-  const tpl = useMemo(() => {
-    if (!card) return templates.t1;
-    const tid = card.templateId ?? "t1";
-    return templates[tid] ?? templates.t1;
-  }, [card?.templateId]);
+  const tpl = useMemo(() => getTemplate(card?.templateId), [card?.templateId]);
 
   function getPhotoForFrame(frameIndex: number) {
-    if (!card) return null;
-    const fromRel = card.photos?.find((p) => p.frameIndex === frameIndex);
-    if (fromRel) return fromRel;
-
-    // legacy fallback = frame 0 only
-    if (frameIndex !== 0) return null;
-
-    return {
-      id: -1,
-      frameIndex: 0,
-      url: card.photoUrl,
-      x: card.photoX ?? 0,
-      y: card.photoY ?? 0,
-      scale: card.photoScale ?? 1,
-      rotate: card.photoRotate ?? 0,
-      shape: (card.shape ?? "heart") as CardPhoto["shape"],
-      fit: "cover",
-    } satisfies CardPhoto;
+    return card ? getPhotoForFrameShared(card, frameIndex) : null;
   }
+
+  // [receiver] replaced: two fetch effects (mount + "refetch when showing the
+  // card") with no abort, no not-found/error state and an unvalidated revealType.
+  // const [card, setCard] = useState<Card | null>(null);
+  // const [cardLoading, setCardLoading] = useState(false);
+  // const [cardFetched, setCardFetched] = useState(false);
+  // const boomTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  //
+  // // Fetch card data on mount
+  // useEffect(() => {
+  //   async function fetchCard() {
+  //     try {
+  //       setCardLoading(true);
+  //       const res = await fetch(`${API}/cards/${slug}`);
+  //       const json = await res.json();
+  //       if (res.ok) {
+  //         setCard(json);
+  //         setCardFetched(true);
+  //
+  //         // If creator set a reveal type, use it directly; otherwise show selector
+  //         if (json.revealType) {
+  //           setSelectedReveal(json.revealType as RevealType);
+  //           setStage("reveal");
+  //         } else {
+  //           setStage("selector");
+  //         }
+  //       }
+  //     } catch (err) {
+  //       console.error("Failed to fetch card:", err);
+  //     } finally {
+  //       setCardLoading(false);
+  //     }
+  //   }
+  //
+  //   fetchCard();
+  // }, [slug]);
+  //
+  // // Refetch card data when showing the card (for backwards compatibility)
+  // useEffect(() => {
+  //   if (stage !== "card" || cardFetched) return;
+  //
+  //   async function fetchCard() {
+  //     try {
+  //       setCardLoading(true);
+  //       const res = await fetch(`${API}/cards/${slug}`);
+  //       const json = await res.json();
+  //       if (res.ok) {
+  //         setCard(json);
+  //       }
+  //     } catch (err) {
+  //       console.error("Failed to fetch card:", err);
+  //     } finally {
+  //       setCardLoading(false);
+  //     }
+  //   }
+  //
+  //   fetchCard();
+  // }, [stage, slug, cardFetched]);
+  //
+  // const tpl = useMemo(() => {
+  //   if (!card) return templates.t1;
+  //   const tid = card.templateId ?? "t1";
+  //   return templates[tid] ?? templates.t1;
+  // }, [card?.templateId]);
+  //
+  // function getPhotoForFrame(frameIndex: number) {
+  //   if (!card) return null;
+  //   const fromRel = card.photos?.find((p) => p.frameIndex === frameIndex);
+  //   if (fromRel) return fromRel;
+  //
+  //   // legacy fallback = frame 0 only
+  //   if (frameIndex !== 0) return null;
+  //
+  //   return {
+  //     id: -1,
+  //     frameIndex: 0,
+  //     url: card.photoUrl,
+  //     x: card.photoX ?? 0,
+  //     y: card.photoY ?? 0,
+  //     scale: card.photoScale ?? 1,
+  //     rotate: card.photoRotate ?? 0,
+  //     shape: (card.shape ?? "heart") as CardPhoto["shape"],
+  //     fit: "cover",
+  //   } satisfies CardPhoto;
+  // }
 
   function handleRevealSelect(type: RevealType) {
     setSelectedReveal(type);
@@ -222,8 +299,9 @@ export default function ReceiverPage() {
   }
 
   function handleRevealUnlock() {
-    // After unlock, go to envelope
-    setStage("envelope");
+    // After unlock, go to envelope (idempotent: reveals may call this twice)
+    // setStage("envelope");
+    setStage((s) => (s === "reveal" ? "envelope" : s));
   }
 
   // Cleanup on unmount
@@ -233,24 +311,74 @@ export default function ReceiverPage() {
     };
   }, []);
 
+  // Reveal stages only run once the card has loaded.
+  const activeStage: Stage | null = status === "ready" ? stage : null;
+
   function handleEnvelopeClick() {
     if (stage === "envelope") {
       setStage("opening");
-      setTimeout(() => setStage("card"), 1200);
+      // setTimeout(() => setStage("card"), 1200); // [receiver] now cleared on unmount
+      if (boomTimeout.current) clearTimeout(boomTimeout.current);
+      boomTimeout.current = setTimeout(() => setStage("card"), 1200);
     }
   }
 
   return (
     <div className="relative min-h-screen bg-gradient-to-br from-pink-100 via-pink-50 to-purple-100 flex items-center justify-center overflow-x-hidden">
+      {/* Load states (before any reveal stage) */}
+      {status === "loading" && (
+        <div className="relative z-10 flex flex-col items-center gap-4 text-pink-600">
+          <Heart className="w-12 h-12 fill-pink-500 text-pink-500 animate-pulse" />
+          <p className="font-semibold">Loading your card...</p>
+        </div>
+      )}
+
+      {status === "notFound" && (
+        <div className="relative z-10 max-w-sm mx-6 rounded-3xl bg-white/80 border border-white shadow-xl p-8 text-center animate-fadeIn">
+          <div className="text-5xl mb-4">💌</div>
+          <h2 className="text-2xl font-bold text-pink-600 mb-2">
+            This card isn&apos;t available
+          </h2>
+          <p className="text-slate-600 mb-6">
+            The link may be wrong, or the card has expired or been removed by
+            its creator.
+          </p>
+          <button
+            onClick={() => navigate("/")}
+            className="px-6 py-3 bg-gradient-to-r from-pink-500 to-pink-600 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all hover:scale-105"
+          >
+            Create your own card 💌
+          </button>
+        </div>
+      )}
+
+      {status === "error" && (
+        <div className="relative z-10 max-w-sm mx-6 rounded-3xl bg-white/80 border border-white shadow-xl p-8 text-center animate-fadeIn">
+          <div className="text-5xl mb-4">📡</div>
+          <h2 className="text-2xl font-bold text-pink-600 mb-2">
+            Couldn&apos;t load the card
+          </h2>
+          <p className="text-slate-600 mb-6">
+            Please check your connection and try again.
+          </p>
+          <button
+            onClick={() => setReloadKey((k) => k + 1)}
+            className="px-6 py-3 bg-gradient-to-r from-pink-500 to-pink-600 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all hover:scale-105"
+          >
+            Try again
+          </button>
+        </div>
+      )}
+
       {/* Only render confetti when card is shown - lazy load */}
-      {stage === "card" && (
+      {activeStage === "card" && (
         <Suspense fallback={null}>
           <ConfettiExplosion show={true} />
         </Suspense>
       )}
 
       {/* Stage 1: Reveal Selector - Lazy loaded */}
-      {stage === "selector" && (
+      {activeStage === "selector" && (
         <Suspense
           fallback={<div className="text-center text-pink-600">Loading...</div>}
         >
@@ -261,7 +389,7 @@ export default function ReceiverPage() {
       )}
 
       {/* Stage 2: Reveal Mechanism - Lazy loaded */}
-      {stage === "reveal" && selectedReveal === "findHeart" && (
+      {activeStage === "reveal" && selectedReveal === "findHeart" && (
         <Suspense
           fallback={
             <div className="text-center text-pink-600">
@@ -276,7 +404,7 @@ export default function ReceiverPage() {
         </Suspense>
       )}
 
-      {stage === "reveal" && selectedReveal === "bringTogether" && (
+      {activeStage === "reveal" && selectedReveal === "bringTogether" && (
         <Suspense
           fallback={
             <div className="text-center text-pink-600">
@@ -291,7 +419,7 @@ export default function ReceiverPage() {
         </Suspense>
       )}
 
-      {stage === "reveal" && selectedReveal === "scratchCard" && (
+      {activeStage === "reveal" && selectedReveal === "scratchCard" && (
         <Suspense
           fallback={
             <div className="text-center text-pink-600">
@@ -303,7 +431,7 @@ export default function ReceiverPage() {
         </Suspense>
       )}
 
-      {stage === "reveal" && selectedReveal === "breakHeart" && (
+      {activeStage === "reveal" && selectedReveal === "breakHeart" && (
         <Suspense
           fallback={
             <div className="text-center text-pink-600">
@@ -316,7 +444,7 @@ export default function ReceiverPage() {
       )}
 
       {/* Stage 3: Envelope Appears */}
-      {stage === "envelope" && (
+      {activeStage === "envelope" && (
         <div className="relative z-10 flex flex-col items-center justify-center animate-fadeIn">
           <div
             onClick={handleEnvelopeClick}
@@ -346,7 +474,7 @@ export default function ReceiverPage() {
       )}
 
       {/* Stage 4: Envelope Opening */}
-      {stage === "opening" && (
+      {activeStage === "opening" && (
         <div className="relative z-10 flex items-center justify-center">
           <div className="relative w-96 h-64">
             {/* Envelope background */}
@@ -364,7 +492,7 @@ export default function ReceiverPage() {
       )}
 
       {/* Stage 5: Card Appears */}
-      {stage === "card" && (
+      {activeStage === "card" && (
         <div className="relative z-10 text-center px-6 animate-cardAppear">
           <h2 className="text-4xl font-bold text-pink-600 mb-6">
             Your Valentine Awaits! 💕
@@ -372,7 +500,7 @@ export default function ReceiverPage() {
 
           <div className="mx-auto mb-8" style={{ width: "320px" }}>
             <div className="w-full aspect-[9/16] rounded-2xl shadow-2xl overflow-visible bg-white card-appear relative">
-              {cardLoading ? (
+              {status === "loading" ? (
                 <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-blue-300 via-pink-200 to-purple-300">
                   <div className="text-white">Loading your card...</div>
                 </div>
@@ -719,8 +847,9 @@ export default function ReceiverPage() {
         }
 
         .animate-explode {
-          --tx: ${Math.cos(Math.random() * Math.PI * 2) * 200}px;
-          --ty: ${Math.sin(Math.random() * Math.PI * 2) * 200}px;
+          /* random per render -> now picked once per mount (explodeVec) */
+          --tx: ${explodeVec.tx}px;
+          --ty: ${explodeVec.ty}px;
           animation: explode 2s ease-out forwards;
         }
 

@@ -8,6 +8,15 @@ export default function ScratchCard({ onUnlock }: RevealMechanismProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [isScratching, setIsScratching] = useState(false);
   const [scratchPercentage, setScratchPercentage] = useState(0);
+  // One-shot unlock guard + pending unlock timer (cleared on unmount).
+  const unlockedRef = useRef(false);
+  const unlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
+    };
+  }, []);
 
   // Initialize canvas with glittery snow texture
   useEffect(() => {
@@ -92,10 +101,15 @@ export default function ScratchCard({ onUnlock }: RevealMechanismProps) {
       const percentage = (revealed / (pixels.length / 4)) * 100;
       setScratchPercentage(percentage);
 
-      // Trigger unlock
-      if (percentage > REVEAL_THRESHOLD) {
+      // Trigger unlock (once; pointer events keep arriving after the threshold)
+      // if (percentage > REVEAL_THRESHOLD) {
+      //   setIsScratching(false);
+      //   setTimeout(() => onUnlock(), 300);
+      // }
+      if (percentage > REVEAL_THRESHOLD && !unlockedRef.current) {
+        unlockedRef.current = true;
         setIsScratching(false);
-        setTimeout(() => onUnlock(), 300);
+        unlockTimerRef.current = setTimeout(() => onUnlock(), 300);
       }
     },
     [onUnlock],
