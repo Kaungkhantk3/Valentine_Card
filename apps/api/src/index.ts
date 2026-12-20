@@ -7,13 +7,19 @@ import helmet from "helmet";
 // import dotenv from "dotenv"; // [hardening] moved to ./env (loaded first)
 import { Prisma, PrismaClient } from "@prisma/client";
 // import { z } from "zod"; // [hardening] schemas moved to ./lib/validation
-import crypto from "crypto";
+// import crypto from "crypto"; // [hardening] token helpers live in ./lib/tokens
 import multer from "multer";
 import { Client as MinioClient } from "minio";
 import rateLimit from "express-rate-limit";
 import { sniffImageType, type SniffedImage } from "./lib/fileType";
 import { HttpError } from "./lib/httpError";
-import { makeSlug, extractBearerToken } from "./lib/tokens";
+import {
+  makeSlug,
+  makeEditToken,
+  extractBearerToken,
+  hashToken,
+  hexDigestsEqual,
+} from "./lib/tokens";
 import {
   buildCardContentSchema,
   isAllowedPhotoUrl,
@@ -34,7 +40,13 @@ const prisma = new PrismaClient();
 // bypassed by spoofing X-Forwarded-For.
 app.set("trust proxy", env.trustProxy);
 
-app.use(helmet());
+// app.use(helmet()); // [hardening] Referrer-Policy now set explicitly below
+app.use(
+  helmet({
+    // Never leak card URLs (slug, #t= manage fragments are not sent anyway) via Referer.
+    referrerPolicy: { policy: "no-referrer" },
+  }),
+);
 
 // CORS configuration
 // app.use(cors()); // [hardening] was open to every origin; now allowlisted via WEB_ORIGIN
@@ -357,8 +369,54 @@ app.post(
 // );
 
 /**
- * Rejects (401) unless `Authorization: Bearer <editToken>` belongs to a card.
- * Runs BEFORE multer so unauthenticated requests never get their body buffered.
+ * Resolves the card owning the presented `Authorization: Bearer <token>`.
+ * Only the SHA-256 hash is looked up (legacy plaintext tokens were backfilled
+ * into editTokenHash by migration 20261220120000). Returns null when the
+ * header is missing/malformed or the token matches no card.
+ */
+async function authenticateCard(req: express.Request) {
+  const token = extractBearerToken(req.headers.authorization);
+  if (!token) return null;
+  const hash = hashToken(token);
+  const card = await prisma.card.findUnique({
+    where: { editTokenHash: hash },
+    select: { id: true, slug: true, status: true, editTokenHash: true },
+  });
+  // Defence in depth: constant-time re-check of the digest after lookup.
+  if (!card?.editTokenHash || !hexDigestsEqual(card.editTokenHash, hash)) {
+    return null;
+  }
+  return card;
+}
+
+// [hardening] replaced: plaintext editToken lookup -> authenticateCard (hash lookup)
+// /**
+//  * Rejects (401) unless `Authorization: Bearer <editToken>` belongs to a card.
+//  * Runs BEFORE multer so unauthenticated requests never get their body buffered.
+//  */
+// async function requireCardToken(
+//   req: express.Request,
+//   _res: express.Response,
+//   next: express.NextFunction,
+// ) {
+//   try {
+//     const token = extractBearerToken(req.headers.authorization);
+//     if (!token) throw new HttpError(401, "Missing or invalid edit token");
+//     const card = await prisma.card.findUnique({
+//       where: { editToken: token },
+//       select: { id: true },
+//     });
+//     if (!card) throw new HttpError(401, "Missing or invalid edit token");
+//     next();
+//   } catch (e) {
+//     next(e);
+//   }
+// }
+
+/**
+ * Rejects (401) unless the Bearer token belongs to a live (non-deleted,
+ * non-blocked) card. Runs BEFORE multer so unauthenticated requests never get
+ * their body buffered.
  */
 async function requireCardToken(
   req: express.Request,
@@ -366,13 +424,10 @@ async function requireCardToken(
   next: express.NextFunction,
 ) {
   try {
-    const token = extractBearerToken(req.headers.authorization);
-    if (!token) throw new HttpError(401, "Missing or invalid edit token");
-    const card = await prisma.card.findUnique({
-      where: { editToken: token },
-      select: { id: true },
-    });
-    if (!card) throw new HttpError(401, "Missing or invalid edit token");
+    const card = await authenticateCard(req);
+    if (!card || card.status === "DELETED" || card.status === "BLOCKED") {
+      throw new HttpError(401, "Missing or invalid edit token");
+    }
     next();
   } catch (e) {
     next(e);
@@ -478,10 +533,11 @@ const CreateCardSchema = CardContentSchema;
 // function makeEditToken() {
 //   return crypto.randomBytes(64).toString("hex"); // 128 char hex string
 // }
-function makeEditToken() {
-  // Unchanged format (hashing is introduced separately).
-  return crypto.randomBytes(64).toString("hex"); // 128 char hex string
-}
+// [hardening] replaced by makeEditToken() in ./lib/tokens (32 bytes; only the hash is stored)
+// function makeEditToken() {
+//   // Unchanged format (hashing is introduced separately).
+//   return crypto.randomBytes(64).toString("hex"); // 128 char hex string
+// }
 
 /** Maps validated input to Prisma scalar fields + child rows (shared by create/update). */
 function toCardWriteData(data: CardContentInput) {
@@ -777,7 +833,10 @@ app.post("/cards", createCardLimiter, async (req, res, next) => {
           data: {
             ...scalars,
             slug: makeSlug(),
-            editToken,
+            // Only the hash is persisted; the plaintext column stays NULL for new cards.
+            // editToken,
+            editToken: null,
+            editTokenHash: hashToken(editToken),
             photos: { create: photoRows },
             stickers: { create: stickerRows },
             textLayers: { create: textLayerRows },
@@ -815,16 +874,33 @@ app.post("/cards", createCardLimiter, async (req, res, next) => {
 //   res.json(card);
 // });
 
+/** Public visibility: published and not expired (evaluated in the query). */
+function publicCardWhere(slug: string): Prisma.CardWhereInput {
+  return {
+    slug,
+    status: "PUBLISHED",
+    OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+  };
+}
+
 app.get("/cards/:slug", async (req, res, next) => {
   try {
     const { slug } = req.params;
 
-    const card = await prisma.card.findUnique({
-      where: { slug },
+    // const card = await prisma.card.findUnique({ // [hardening] now filtered by status/expiry
+    //   where: { slug },
+    //   select: publicCardSelect,
+    // });
+    const card = await prisma.card.findFirst({
+      where: publicCardWhere(slug),
       select: publicCardSelect,
     });
 
-    if (!card) return res.status(404).json({ error: "Not found" });
+    if (!card) {
+      res.set("Cache-Control", "no-store");
+      return res.status(404).json({ error: "Not found" });
+    }
+    res.set("Cache-Control", "public, max-age=30, s-maxage=60");
     res.json(card);
   } catch (e) {
     next(e);
