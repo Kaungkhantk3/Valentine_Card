@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "prisma:studio": "prisma studio"
+    "prisma:studio": "prisma studio",
+    "check:helpers": "tsx scripts/check-helpers.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.2",
