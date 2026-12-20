@@ -47,6 +47,16 @@ model Card {
   revealType String?  @db.VarChar(32)
   createdAt  DateTime @default(now())
   shape      String   @default("heart") @db.VarChar(16)
+  // [wp1] Seasonal theme: "valentine" | "christmas" | "newyear" (validated in the API).
+  themeId    String   @default("valentine") @db.VarChar(16)
+  // [wp1] Optional user-uploaded background (templateId === "custom" iff set).
+  // Must live under <public base>/<bucket>/backgrounds/.
+  bgUrl      String?  @db.Text
+  bgX        Float    @default(0)
+  bgY        Float    @default(0)
+  bgScale    Float    @default(1)
+  // [wp1] Abuse reports; the API sets status BLOCKED at REPORT_BLOCK_THRESHOLD.
+  reportCount Int     @default(0)
   photos     CardPhoto[]
   stickers   CardSticker[]
   textLayers CardTextLayer[]
