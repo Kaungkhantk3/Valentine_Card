@@ -4,6 +4,7 @@ import { Heart, Sparkles } from "lucide-react";
 import { SHAPES } from "./create/shapes";
 import { templates } from "./create/templates";
 import type { RevealType } from "./reveal";
+import { safeUrl } from "../lib/safeUrl";
 
 // Lazy load reveal components - only loaded when needed
 const RevealSelector = lazy(() => import("./reveal/RevealSelector"));
@@ -57,7 +58,7 @@ type CardPhoto = {
 type CardSticker = {
   id: number;
   src: string;
-  cardId: number;
+  // cardId: number; // [hardening] no longer returned by the API
   stickerId: string;
   x: number;
   y: number;
@@ -79,7 +80,7 @@ type CardTextLayer = {
 };
 
 type Card = {
-  id: number;
+  // id: number; // [hardening] internal id no longer returned by the API
   slug: string;
   templateId: string;
   photoUrl: string;
@@ -407,7 +408,7 @@ export default function ReceiverPage() {
                       return (
                         <image
                           key={i}
-                          href={p.url}
+                          href={safeUrl(p.url)}
                           x={fr.x}
                           y={fr.y}
                           width={fr.w}
@@ -467,7 +468,7 @@ export default function ReceiverPage() {
                         return (
                           <img
                             key={p.id}
-                            src={p.url}
+                            src={safeUrl(p.url)}
                             alt=""
                             draggable={false}
                             style={{
@@ -496,7 +497,7 @@ export default function ReceiverPage() {
                       return (
                         <img
                           key={s.id}
-                          src={s.src}
+                          src={safeUrl(s.src)}
                           alt=""
                           draggable={false}
                           style={{

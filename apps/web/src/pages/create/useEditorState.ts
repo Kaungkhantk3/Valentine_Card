@@ -13,6 +13,7 @@ import type { RevealType } from "../reveal/types";
 import { MAX_PHOTOS } from "./constants";
 import { uploadOne, createCard } from "./api";
 import { cleanupPreviewUrl } from "./photo";
+import { setCardToken } from "../../lib/cardToken";
 
 export function useEditorState() {
   const nav = useNavigate();
@@ -136,7 +137,8 @@ export function useEditorState() {
 
       // Store editToken in localStorage for future edits
       if (data.editToken) {
-        localStorage.setItem(`card_${data.slug}_editToken`, data.editToken);
+        // localStorage.setItem(`card_${data.slug}_editToken`, data.editToken); // [hardening] via lib/cardToken
+        setCardToken(data.slug, data.editToken);
       }
 
       nav(`/c/${data.slug}`);

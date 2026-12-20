@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   Share2,
   Download,
@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { SHAPES } from "./create/shapes";
+import { getCardToken } from "../lib/cardToken";
+import { safeUrl } from "../lib/safeUrl";
 
 const PREVIEW_W = 320;
 const fontClass = {
@@ -21,10 +23,11 @@ const fontClass = {
   elegant: "font-cursive",
 } as const;
 
-// Helper to get editToken from localStorage
-function getEditToken(slug: string): string | null {
-  return localStorage.getItem(`card_${slug}_editToken`);
-}
+// [hardening] token storage centralised in lib/cardToken
+// // Helper to get editToken from localStorage
+// function getEditToken(slug: string): string | null {
+//   return localStorage.getItem(`card_${slug}_editToken`);
+// }
 
 type Shape = "circle" | "heart" | "triangle" | "square";
 type FitMode = "cover" | "contain";
@@ -44,7 +47,7 @@ type CardPhoto = {
 type CardSticker = {
   id: number;
   src: string;
-  cardId: number;
+  // cardId: number; // [hardening] no longer returned by the API
   stickerId: string;
   x: number;
   y: number;
@@ -66,7 +69,7 @@ type CardTextLayer = {
 };
 
 type Card = {
-  id: number;
+  // id: number; // [hardening] internal id no longer returned by the API
   slug: string;
   templateId: string;
   photoUrl: string;
@@ -102,6 +105,8 @@ type ExportPageProps = {
   template: Template;
   getPhotoForFrame: (frameIndex: number) => CardPhoto | null;
   onExport?: () => void;
+  /** Extra content rendered under the action buttons (e.g. the manage link). */
+  children?: ReactNode;
 };
 
 export default function ExportPage({
@@ -109,6 +114,7 @@ export default function ExportPage({
   template: tpl,
   getPhotoForFrame,
   onExport,
+  children,
 }: ExportPageProps) {
   const navigate = useNavigate();
   const templateSrc = tpl.backgroundSrc;
@@ -160,6 +166,14 @@ export default function ExportPage({
   ) => {
     setSharing(true);
     try {
+      // Only the creator (token stored on this device) may upload a share image;
+      // everyone else shares the card link instead.
+      const editToken = getCardToken(card.slug);
+      if (!editToken) {
+        openShareWindow(platform, shareUrl);
+        return;
+      }
+
       const imageBlob = await generateCardImage();
 
       // Upload card image to backend
@@ -172,13 +186,12 @@ export default function ExportPage({
       // if (editToken) {
       //   formData.append("editToken", editToken);
       // }
-      const editToken = getEditToken(card.slug);
 
       const uploadRes = await fetch(
         `${import.meta.env.VITE_API_URL}/upload-card-image`,
         {
           method: "POST",
-          headers: editToken ? { Authorization: `Bearer ${editToken}` } : {},
+          headers: { Authorization: `Bearer ${editToken}` },
           body: formData,
         },
       );
@@ -189,7 +202,11 @@ export default function ExportPage({
       }
 
       const { url: imageUrl } = await uploadRes.json();
+      openShareWindow(platform, imageUrl);
+      return;
 
+      // [hardening] moved into openShareWindow() so it can be reused without an upload
+      /*
       switch (platform) {
         case "facebook":
           // Facebook Feed Share Dialog with image URL
@@ -215,6 +232,7 @@ export default function ExportPage({
           window.open(lineUrl, "_blank", "width=600,height=400");
           break;
       }
+      */
     } catch (error) {
       console.error("Share failed:", error);
       alert("Failed to share card. Please try again.");
@@ -222,6 +240,38 @@ export default function ExportPage({
       setSharing(false);
     }
   };
+
+  function openShareWindow(
+    platform: "facebook" | "facebook-stories" | "twitter" | "line",
+    imageUrl: string,
+  ) {
+    switch (platform) {
+      case "facebook": {
+        // Facebook Feed Share Dialog with image URL
+        const facebookUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(imageUrl)}`;
+        window.open(facebookUrl, "_blank", "width=600,height=400");
+        break;
+      }
+      case "facebook-stories": {
+        // Facebook Stories Share with image URL
+        const storiesUrl = `https://www.facebook.com/stories/create?content_url=${encodeURIComponent(imageUrl)}&quote=${encodeURIComponent("Check out this beautiful Valentine's card! 💕")}`;
+        window.open(storiesUrl, "_blank", "width=600,height=400");
+        break;
+      }
+      case "twitter": {
+        // Twitter intent with card link
+        const twitterUrl = `https://twitter.com/intent/tweet?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent("Check out this beautiful Valentine's card! 💕")}`;
+        window.open(twitterUrl, "_blank", "width=600,height=400");
+        break;
+      }
+      case "line": {
+        // LINE Share with image URL
+        const lineUrl = `https://social-plugins.line.me/lineit/share?url=${encodeURIComponent(imageUrl)}`;
+        window.open(lineUrl, "_blank", "width=600,height=400");
+        break;
+      }
+    }
+  }
 
   const handleCopyLink = async () => {
     try {
@@ -377,7 +427,7 @@ export default function ExportPage({
               return (
                 <image
                   key={i}
-                  href={p.url}
+                  href={safeUrl(p.url)}
                   x={fr.x}
                   y={fr.y}
                   width={fr.w}
@@ -421,7 +471,7 @@ export default function ExportPage({
               .map((p) => (
                 <img
                   key={p.id}
-                  src={p.url}
+                  src={safeUrl(p.url)}
                   alt=""
                   draggable={false}
                   style={{
@@ -447,7 +497,7 @@ export default function ExportPage({
             .map((s) => (
               <img
                 key={s.id}
-                src={s.src}
+                src={safeUrl(s.src)}
                 alt=""
                 draggable={false}
                 style={{
@@ -599,6 +649,8 @@ export default function ExportPage({
           <Download size={20} />
           Download as PNG
         </button>
+
+        {children}
       </div>
 
       {/* Share Link Modal */}

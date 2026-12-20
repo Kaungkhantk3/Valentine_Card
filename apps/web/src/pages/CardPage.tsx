@@ -3,6 +3,8 @@ import { useParams, Link } from "react-router-dom";
 import { templates } from "./create/templates";
 import { SHAPES } from "./create/shapes";
 import ExportPage from "./ExportPage";
+import ManageLink from "../components/ManageLink";
+import { buildManageUrl, getCardToken } from "../lib/cardToken";
 
 const API = import.meta.env.VITE_API_URL as string;
 const PREVIEW_W = 320;
@@ -32,7 +34,7 @@ type CardPhoto = {
 type CardSticker = {
   id: number;
   src: string;
-  cardId: number;
+  // cardId: number; // [hardening] no longer returned by the API
   stickerId: string;
   x: number; // in 1080x1920 units (center-based)
   y: number;
@@ -54,7 +56,7 @@ type CardTextLayer = {
 };
 
 type Card = {
-  id: number;
+  // id: number; // [hardening] internal id no longer returned by the API
   slug: string;
   templateId: string;
   photoUrl: string;
@@ -146,6 +148,12 @@ export default function CardPage() {
 
   const templateSrc = tpl.backgroundSrc;
   const previewFactor = 1080 / PREVIEW_W;
+
+  // Manage link only for the creator (token stored on this device).
+  const manageUrl = useMemo(() => {
+    const token = getCardToken(slug);
+    return slug && token ? buildManageUrl(slug, token) : null;
+  }, [slug]);
 
   useEffect(() => {
     async function run() {
@@ -448,7 +456,9 @@ export default function CardPage() {
           template={tpl}
           getPhotoForFrame={getPhotoForFrame}
           onExport={exportStory}
-        />
+        >
+          {manageUrl && <ManageLink url={manageUrl} />}
+        </ExportPage>
       )}
     </div>
   );
