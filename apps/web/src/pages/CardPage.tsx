@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { templates } from "./create/templates";
 import { SHAPES } from "./create/shapes";
 import ExportPage from "./ExportPage";
@@ -8,13 +8,14 @@ import { buildManageUrl, getCardToken } from "../lib/cardToken";
 
 const API = import.meta.env.VITE_API_URL as string;
 const PREVIEW_W = 320;
-const fontClass = {
-  handwritten: "font-handwritten",
-  cursive: "font-cursive",
-  modern: "font-modern",
-  classic: "font-classic",
-  elegant: "font-cursive",
-} as const;
+// [cleanup] unused here (text is drawn on canvas)
+// const fontClass = {
+//   handwritten: "font-handwritten",
+//   cursive: "font-cursive",
+//   modern: "font-modern",
+//   classic: "font-classic",
+//   elegant: "font-cursive",
+// } as const;
 
 type Shape = "circle" | "heart" | "triangle" | "square";
 type FitMode = "cover" | "contain";
@@ -147,7 +148,6 @@ export default function CardPage() {
   }
 
   const templateSrc = tpl.backgroundSrc;
-  const previewFactor = 1080 / PREVIEW_W;
 
   // Manage link only for the creator (token stored on this device).
   const manageUrl = useMemo(() => {
@@ -456,6 +456,7 @@ export default function CardPage() {
           template={tpl}
           getPhotoForFrame={getPhotoForFrame}
           onExport={exportStory}
+          exporting={exporting}
         >
           {manageUrl && <ManageLink url={manageUrl} />}
         </ExportPage>

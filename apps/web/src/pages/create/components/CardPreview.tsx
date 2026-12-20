@@ -432,9 +432,7 @@ export default function CardPreview({
   photosByFrame,
   activeFrame,
   setActiveFrame,
-  textColor,
-  textStyle,
-  message,
+  // textColor, textStyle, message: still passed by callers, not rendered here
   error,
   touch,
   onOverlayPointerDown,

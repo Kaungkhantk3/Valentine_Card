@@ -1,10 +1,9 @@
-import React, { useMemo, useEffect, useState } from "react";
+import React, { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Heart,
   Sparkles,
   Send,
-  Star,
   ArrowRight,
   Zap,
   Image as ImageIcon,
@@ -52,13 +51,14 @@ const FallingDecorations: React.FC = () => {
 
 const Home: React.FC = () => {
   const navigate = useNavigate();
-  const [scrolled, setScrolled] = useState(false);
-
-  useEffect(() => {
-    const handleScroll = () => setScrolled(window.scrollY > 20);
-    window.addEventListener("scroll", handleScroll);
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
+  // [cleanup] `scrolled` was never read; the listener only caused re-renders on scroll.
+  // const [scrolled, setScrolled] = useState(false);
+  //
+  // useEffect(() => {
+  //   const handleScroll = () => setScrolled(window.scrollY > 20);
+  //   window.addEventListener("scroll", handleScroll);
+  //   return () => window.removeEventListener("scroll", handleScroll);
+  // }, []);
 
   return (
     <div className="relative min-h-screen flex flex-col bg-[#FFF9FB] text-slate-800 overflow-x-hidden">

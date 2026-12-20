@@ -6,8 +6,6 @@ import {
   Copy,
   ArrowLeft,
   Facebook,
-  MessageCircle,
-  Heart,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { SHAPES } from "./create/shapes";
@@ -105,6 +103,8 @@ type ExportPageProps = {
   template: Template;
   getPhotoForFrame: (frameIndex: number) => CardPhoto | null;
   onExport?: () => void;
+  /** True while the PNG is being generated (disables the download button). */
+  exporting?: boolean;
   /** Extra content rendered under the action buttons (e.g. the manage link). */
   children?: ReactNode;
 };
@@ -114,6 +114,7 @@ export default function ExportPage({
   template: tpl,
   getPhotoForFrame,
   onExport,
+  exporting = false,
   children,
 }: ExportPageProps) {
   const navigate = useNavigate();
@@ -284,6 +285,7 @@ export default function ExportPage({
   };
 
   const handleExport = () => {
+    if (exporting) return;
     onExport?.();
   };
 
@@ -621,6 +623,8 @@ export default function ExportPage({
         {/* Export Button */}
         <button
           onClick={handleExport}
+          disabled={exporting}
+          aria-busy={exporting}
           style={{
             width: "100%",
             padding: "16px 24px",
@@ -647,7 +651,7 @@ export default function ExportPage({
           }}
         >
           <Download size={20} />
-          Download as PNG
+          {exporting ? "Preparing image..." : "Download as PNG"}
         </button>
 
         {children}

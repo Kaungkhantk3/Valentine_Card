@@ -23,22 +23,23 @@ const ConfettiExplosion = lazy(() =>
 const API = import.meta.env.VITE_API_URL as string;
 const PREVIEW_W = 320;
 
-type Particle = {
-  id: number;
-  left: number;
-  size: number;
-  duration: number;
-  delay: number;
-  opacity: number;
-};
-
-type Confetti = {
-  id: number;
-  left: number;
-  delay: number;
-  duration: number;
-  type: "sparkle" | "heart" | "star";
-};
+// [cleanup] unused types (animations moved to AnimationComponents)
+// type Particle = {
+//   id: number;
+//   left: number;
+//   size: number;
+//   duration: number;
+//   delay: number;
+//   opacity: number;
+// };
+//
+// type Confetti = {
+//   id: number;
+//   left: number;
+//   delay: number;
+//   duration: number;
+//   type: "sparkle" | "heart" | "star";
+// };
 
 type Shape = "circle" | "heart" | "triangle" | "square";
 type FitMode = "cover" | "contain";

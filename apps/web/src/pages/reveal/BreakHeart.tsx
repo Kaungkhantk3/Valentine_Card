@@ -36,8 +36,6 @@ export default function BreakHeart({ onUnlock }: RevealMechanismProps) {
     const container = containerRef.current;
     if (!container) return;
 
-    const rect = container.getBoundingClientRect();
-
     // Calculate how much the pointer moved
     const pointerDeltaX = e.clientX - initialPosRef.current.pointerX;
     const pointerDeltaY = e.clientY - initialPosRef.current.pointerY;
