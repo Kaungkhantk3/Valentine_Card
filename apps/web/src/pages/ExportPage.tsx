@@ -11,6 +11,8 @@ import { useNavigate } from "react-router-dom";
 import { SHAPES } from "./create/shapes";
 import { getCardToken } from "../lib/cardToken";
 import { safeUrl } from "../lib/safeUrl";
+import { RenderError, renderCardToCanvas } from "../lib/renderCard";
+import type { Template } from "./create/templates";
 import {
   API,
   PREVIEW_W,
@@ -102,18 +104,20 @@ type Card = {
 */
 
 
-type Template = {
-  id: string;
-  backgroundSrc: string;
-  frames?: Array<{
-    kind: "path" | "rect";
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-    r?: number;
-  }>;
-};
+// [render] use the real template type (renderCard needs path frames)
+// type Template = {
+//   id: string;
+//   backgroundSrc: string;
+//   frames?: Array<{
+//     kind: "path" | "rect";
+//     x: number;
+//     y: number;
+//     w: number;
+//     h: number;
+//     r?: number;
+//   }>;
+// };
+
 
 type ExportPageProps = {
   card: Card;
@@ -147,36 +151,40 @@ export default function ExportPage({
     setShowShareLink(true);
   };
 
-  // Generate card image as canvas
-  const generateCardImage = async (): Promise<Blob> => {
-    return new Promise((resolve, reject) => {
-      const canvas = document.createElement("canvas");
-      const context = canvas.getContext("2d");
-      if (!context) {
-        reject(new Error("Canvas context unavailable"));
-        return;
-      }
-
-      // Use same dimensions as export (1080x1920)
-      canvas.width = 1080;
-      canvas.height = 1920;
-
-      // Draw background
-      const img = new Image();
-      img.crossOrigin = "anonymous";
-      img.onload = () => {
-        context.drawImage(img, 0, 0, 1080, 1920);
-
-        // Convert to blob
-        canvas.toBlob((blob) => {
-          if (blob) resolve(blob);
-          else reject(new Error("Failed to create blob"));
-        }, "image/png");
-      };
-      img.onerror = () => reject(new Error("Failed to load template"));
-      img.src = templateSrc;
-    });
-  };
+  // [render] replaced: the old version only drew the template background,
+  // so the shared image had no photos, stickers or text.
+  // // Generate card image as canvas
+  // const generateCardImage = async (): Promise<Blob> => {
+  //   return new Promise((resolve, reject) => {
+  //     const canvas = document.createElement("canvas");
+  //     const context = canvas.getContext("2d");
+  //     if (!context) {
+  //       reject(new Error("Canvas context unavailable"));
+  //       return;
+  //     }
+  //
+  //     // Use same dimensions as export (1080x1920)
+  //     canvas.width = 1080;
+  //     canvas.height = 1920;
+  //
+  //     // Draw background
+  //     const img = new Image();
+  //     img.crossOrigin = "anonymous";
+  //     img.onload = () => {
+  //       context.drawImage(img, 0, 0, 1080, 1920);
+  //
+  //       // Convert to blob
+  //       canvas.toBlob((blob) => {
+  //         if (blob) resolve(blob);
+  //         else reject(new Error("Failed to create blob"));
+  //       }, "image/png");
+  //     };
+  //     img.onerror = () => reject(new Error("Failed to load template"));
+  //     img.src = templateSrc;
+  //   });
+  // };
+  const generateCardImage = (): Promise<Blob> =>
+    renderCardToCanvas(card, { template: tpl });
 
   // Share to social media with image
   const shareToSocial = async (
@@ -253,7 +261,12 @@ export default function ExportPage({
       */
     } catch (error) {
       console.error("Share failed:", error);
-      alert("Failed to share card. Please try again.");
+      // alert("Failed to share card. Please try again.");
+      alert(
+        error instanceof RenderError
+          ? error.message
+          : "Failed to share card. Please try again.",
+      );
     } finally {
       setSharing(false);
     }
