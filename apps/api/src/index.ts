@@ -12,7 +12,12 @@ import { z } from "zod"; // used for small route-level schemas (parentSlug) and 
 import multer from "multer";
 import { Client as MinioClient } from "minio";
 import rateLimit from "express-rate-limit";
-import { sniffImageType, type SniffedImage } from "./lib/fileType";
+// import { sniffImageType, type SniffedImage } from "./lib/fileType"; // [wp1] + stripJpegMetadata
+import {
+  sniffImageType,
+  stripJpegMetadata,
+  type SniffedImage,
+} from "./lib/fileType";
 import { HttpError } from "./lib/httpError";
 import {
   makeSlug,
@@ -21,11 +26,25 @@ import {
   hashToken,
   hexDigestsEqual,
 } from "./lib/tokens";
+// [wp1] content schema is now built from an extendable object + rules
+// import {
+//   buildCardContentSchema,
+//   isAllowedPhotoUrl,
+//   type CardContentInput,
+// } from "./lib/validation";
 import {
-  buildCardContentSchema,
+  buildCardContentObject,
+  withCardContentRules,
   isAllowedPhotoUrl,
+  stickerSrcFor,
   type CardContentInput,
+  type ThemeId,
 } from "./lib/validation";
+import {
+  LINK_PREVIEW_CSP,
+  renderCardPreviewHtml,
+  renderNotFoundHtml,
+} from "./lib/linkPreview";
 
 // dotenv.config(); // [hardening] now done in ./env before any client is created
 
@@ -228,12 +247,15 @@ function randomObjectName(prefix: string, ext: string): string {
 function requireImage(
   file: Express.Multer.File | undefined,
   allowed?: SniffedImage["mime"][],
+  maxBytes: number = MAX_FILE_SIZE, // [wp1] per-route cap (backgrounds: 3MB)
 ): SniffedImage {
   if (!file) throw new HttpError(400, "No file uploaded");
-  if (!validateFileSize(file)) {
+  // if (!validateFileSize(file)) { // [wp1] honours the per-route cap
+  if (!validateFileSize(file) || file.size > maxBytes) {
     throw new HttpError(
       400,
-      `File too large. Maximum size: ${MAX_FILE_SIZE / 1024 / 1024}MB`,
+      // `File too large. Maximum size: ${MAX_FILE_SIZE / 1024 / 1024}MB`,
+      `File too large. Maximum size: ${maxBytes / 1024 / 1024}MB`,
     );
   }
   const sniffed = sniffImageType(file.buffer);
@@ -293,10 +315,109 @@ app.post(
       const file = req.file;
       const type = requireImage(file);
       const objectName = randomObjectName("photos", type.ext);
+      // [wp1] JPEG photos are stored without Exif/XMP/IPTC (GPS etc.).
+      const body = withoutJpegMetadata(file!.buffer, type);
 
-      await minio.putObject(BUCKET, objectName, file!.buffer, file!.size, {
+      // await minio.putObject(BUCKET, objectName, file!.buffer, file!.size, {
+      await minio.putObject(BUCKET, objectName, body, body.length, {
         "Content-Type": type.mime,
       });
+
+      const url = `${PUBLIC_BASE}/${BUCKET}/${objectName}`;
+      res.json({ url });
+    } catch (e) {
+      next(e);
+    }
+  },
+);
+
+// ============================================
+// [wp1] BACKGROUND UPLOADS (custom template)
+// ============================================
+
+const MAX_BACKGROUND_SIZE = 3 * 1024 * 1024; // 3MB
+const BACKGROUND_TYPES: SniffedImage["mime"][] = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+];
+
+// Separate multer instance: smaller cap, no GIF. As above, fileFilter is only
+// a cheap early reject; the magic-byte sniff is authoritative.
+const backgroundUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: MAX_BACKGROUND_SIZE,
+    files: 1,
+    fields: 10,
+    fieldSize: 1024 * 1024,
+  },
+  fileFilter: (_req, file, cb) => {
+    const okMime = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
+    const ext = file.originalname.split(".").pop()?.toLowerCase();
+    if (!okMime.includes(file.mimetype) || !ext || !["jpg", "jpeg", "png", "webp"].includes(ext)) {
+      return cb(new HttpError(400, "Invalid file type. Allowed: JPEG, PNG, WebP"));
+    }
+    cb(null, true);
+  },
+});
+
+/** Runs multer and turns its size error into a 413 naming this route's cap. */
+function singleFileWithCap(
+  mw: ReturnType<typeof multer>,
+  maxBytes: number,
+): express.RequestHandler {
+  const handler = mw.single("file");
+  return (req, res, next) => {
+    handler(req, res, (err?: unknown) => {
+      if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
+        return next(
+          new HttpError(413, `File too large. Maximum size: ${maxBytes / 1024 / 1024}MB`),
+        );
+      }
+      next(err as Error | undefined);
+    });
+  };
+}
+
+/** JPEGs lose APP1/APP13 metadata (Orientation kept); other types unchanged. */
+function withoutJpegMetadata(buf: Buffer, type: SniffedImage): Buffer {
+  if (type.mime !== "image/jpeg") return buf;
+  const stripped = stripJpegMetadata(buf);
+  if (!stripped) throw new HttpError(400, "Invalid image file");
+  return stripped;
+}
+
+/**
+ * Moderation hook for user-uploaded images. Currently a no-op.
+ * This is the place to call an image-moderation API (e.g. a cloud vision
+ * "safe search" endpoint) and, on a hit, delete the object and throw
+ * HttpError(422). It runs after the object is stored so the moderation
+ * service can fetch it by URL if it needs to.
+ */
+async function moderateImage(_objectName: string): Promise<void> {
+  // intentionally empty
+}
+
+app.post(
+  "/upload-background",
+  uploadLimiter, // shares the 30/15min upload budget (same limiter instance)
+  singleFileWithCap(backgroundUpload, MAX_BACKGROUND_SIZE),
+  async (req, res, next) => {
+    try {
+      const file = req.file;
+      const type = requireImage(file, BACKGROUND_TYPES, MAX_BACKGROUND_SIZE);
+      const body = withoutJpegMetadata(file!.buffer, type);
+      // Re-sniff after stripping (defence in depth).
+      if (sniffImageType(body)?.mime !== type.mime) {
+        throw new HttpError(400, "Invalid image file");
+      }
+      const objectName = randomObjectName("backgrounds", type.ext);
+
+      await minio.putObject(BUCKET, objectName, body, body.length, {
+        "Content-Type": type.mime,
+      });
+      await moderateImage(objectName);
 
       const url = `${PUBLIC_BASE}/${BUCKET}/${objectName}`;
       res.json({ url });
@@ -521,15 +642,24 @@ app.get("/health", (_req, res) => {
 //   textLayers: z.array(TextLayerInputSchema).max(10).optional(), // Max 10 text layers
 // });
 
-const CardContentSchema = buildCardContentSchema((url) =>
-  isAllowedPhotoUrl(url, PUBLIC_BASE, BUCKET),
+// [wp1] replaced: object + cross-field rules (custom template <-> bgUrl)
+// const CardContentSchema = buildCardContentSchema((url) =>
+//   isAllowedPhotoUrl(url, PUBLIC_BASE, BUCKET),
+// );
+const CardContentObject = buildCardContentObject(
+  (url) => isAllowedPhotoUrl(url, PUBLIC_BASE, BUCKET, "photos"),
+  (url) => isAllowedPhotoUrl(url, PUBLIC_BASE, BUCKET, "backgrounds"),
 );
+const CardContentSchema = withCardContentRules(CardContentObject);
 // const CreateCardSchema = CardContentSchema; // [hardening] now also accepts parentSlug
 const SlugSchema = z.string().regex(/^[A-Za-z0-9_-]{1,32}$/);
-const CreateCardSchema = CardContentSchema.extend({
-  // Optional: the card this one replies to. Ignored unless it is public.
-  parentSlug: SlugSchema.optional(),
-});
+// const CreateCardSchema = CardContentSchema.extend({ // [wp1] extend the object, then add rules
+const CreateCardSchema = withCardContentRules(
+  CardContentObject.extend({
+    // Optional: the card this one replies to. Ignored unless it is public.
+    parentSlug: SlugSchema.optional(),
+  }),
+);
 
 /** Parses a request body or throws 400 with the flattened zod errors. */
 function parseBody<T extends z.ZodType>(schema: T, body: unknown): z.infer<T> {
@@ -563,8 +693,16 @@ function toCardWriteData(data: CardContentInput) {
   // normalize legacy defaults from first photo if multi present
   const first = photos[0] ?? null;
 
+  // [wp1] Background fields only make sense with a bg (templateId "custom");
+  // the schema guarantees bgUrl <-> custom, so reset transforms otherwise.
+  const bgUrl = data.bgUrl ?? null;
+
   const scalars = {
     templateId: data.templateId,
+    bgUrl,
+    bgX: bgUrl ? (data.bgX ?? 0) : 0,
+    bgY: bgUrl ? (data.bgY ?? 0) : 0,
+    bgScale: bgUrl ? (data.bgScale ?? 1) : 1,
     // Stored verbatim: React escapes text on output. (The old sanitizer
     // stripped quotes/apostrophes, which was lossy and not a real XSS defence.)
     message: data.message ?? "",
@@ -598,7 +736,8 @@ function toCardWriteData(data: CardContentInput) {
     data.stickers ?? []
   ).map((s, idx) => ({
     stickerId: s.stickerId,
-    src: s.src,
+    // src: s.src, // [wp1] derived from stickerId (validated by the schema)
+    src: stickerSrcFor(s.stickerId)!,
     x: s.x ?? 0,
     y: s.y ?? 0,
     scale: s.scale ?? 1,
@@ -619,7 +758,11 @@ function toCardWriteData(data: CardContentInput) {
     z: t.z ?? idx,
   }));
 
-  return { scalars, photoRows, stickerRows, textLayerRows };
+  // [wp1] undefined = "not sent": create fills a default, update keeps the stored theme.
+  const themeId: ThemeId | undefined = data.themeId;
+
+  // return { scalars, photoRows, stickerRows, textLayerRows }; // [wp1] + themeId
+  return { scalars, themeId, photoRows, stickerRows, textLayerRows };
 }
 
 function isUniqueViolationOn(e: unknown, field: string): boolean {
@@ -653,6 +796,12 @@ const publicCardSelect = {
   revealType: true,
   createdAt: true,
   shape: true,
+  // [wp1] theme + custom background (public: needed to render the card)
+  themeId: true,
+  bgUrl: true,
+  bgX: true,
+  bgY: true,
+  bgScale: true,
   photos: {
     select: {
       id: true,
@@ -837,7 +986,7 @@ app.post("/cards", createCardLimiter, async (req, res, next) => {
     // }
     const data = parseBody(CreateCardSchema, req.body);
 
-    const { scalars, photoRows, stickerRows, textLayerRows } =
+    const { scalars, themeId: requestedTheme, photoRows, stickerRows, textLayerRows } =
       toCardWriteData(data);
     const editToken = makeEditToken();
 
@@ -845,9 +994,20 @@ app.post("/cards", createCardLimiter, async (req, res, next) => {
     const parent = data.parentSlug
       ? await prisma.card.findFirst({
           where: publicCardWhere(data.parentSlug),
-          select: { id: true },
+          // select: { id: true }, // [wp1] + themeId (reply inherits the theme)
+          select: { id: true, themeId: true },
         })
       : null;
+
+    // [wp1] Theme: explicit > parent's (replies) > "valentine". The parent's
+    // bgUrl is never copied.
+    const themeId: ThemeId =
+      requestedTheme ?? (parent?.themeId as ThemeId | undefined) ?? "valentine";
+    // [wp1] Product default: new cards expire after CARD_TTL_DAYS (0 = never).
+    const expiresAt =
+      env.cardTtlDays > 0
+        ? new Date(Date.now() + env.cardTtlDays * 24 * 60 * 60 * 1000)
+        : null;
 
     // Rely on the UNIQUE(slug) constraint instead of check-then-insert;
     // on a collision only the slug is regenerated.
@@ -856,6 +1016,8 @@ app.post("/cards", createCardLimiter, async (req, res, next) => {
         const card = await prisma.card.create({
           data: {
             ...scalars,
+            themeId,
+            expiresAt,
             slug: makeSlug(),
             // Only the hash is persisted; the plaintext column stays NULL for new cards.
             // editToken,
@@ -1005,7 +1167,8 @@ app.put("/cards/:slug", ownerWriteLimiter, async (req, res, next) => {
 
     // Same schema + mapping as create (parentSlug is not editable).
     const data = parseBody(CardContentSchema, req.body);
-    const { scalars, photoRows, stickerRows, textLayerRows } =
+    // const { scalars, photoRows, stickerRows, textLayerRows } = // [wp1] + themeId
+    const { scalars, themeId, photoRows, stickerRows, textLayerRows } =
       toCardWriteData(data);
 
     // Replace children atomically; updatedAt is bumped by @updatedAt.
@@ -1017,6 +1180,7 @@ app.put("/cards/:slug", ownerWriteLimiter, async (req, res, next) => {
         where: { id: target.id },
         data: {
           ...scalars,
+          ...(themeId ? { themeId } : {}), // [wp1] omitted -> keep stored theme
           photos: { create: photoRows },
           stickers: { create: stickerRows },
           textLayers: { create: textLayerRows },
@@ -1047,6 +1211,117 @@ app.delete("/cards/:slug", ownerWriteLimiter, async (req, res, next) => {
     }
     res.set("Cache-Control", "no-store");
     res.status(204).end();
+  } catch (e) {
+    next(e);
+  }
+});
+
+// ============================================
+// [wp1] ABUSE REPORTS (no auth)
+// ============================================
+
+// 10 reports per 15 minutes per IP.
+const reportLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: { error: "Too many reports, please try again later." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// Best-effort, per-process de-duplication so one client cannot reach the
+// block threshold alone by repeating reports. Keys are hashes of (ip, slug);
+// the oldest entries are evicted beyond REPORT_DEDUPE_MAX. Not shared across
+// instances and reset on restart (a DB table would be the durable version).
+const REPORT_DEDUPE_TTL_MS = 24 * 60 * 60 * 1000;
+const REPORT_DEDUPE_MAX = 50_000;
+const recentReports = new Map<string, number>();
+
+function isDuplicateReport(ip: string, slug: string): boolean {
+  const key = hashToken(`${ip}\n${slug}`);
+  const now = Date.now();
+  const seen = recentReports.get(key);
+  if (seen !== undefined && now - seen < REPORT_DEDUPE_TTL_MS) return true;
+  recentReports.delete(key);
+  recentReports.set(key, now);
+  while (recentReports.size > REPORT_DEDUPE_MAX) {
+    const oldest = recentReports.keys().next().value;
+    if (oldest === undefined) break;
+    recentReports.delete(oldest);
+  }
+  return false;
+}
+
+app.post("/cards/:slug/report", reportLimiter, async (req, res, next) => {
+  try {
+    const slug = req.params.slug;
+    if (typeof slug !== "string" || !SlugSchema.safeParse(slug).success) {
+      throw new HttpError(404, "Not found");
+    }
+    const card = await prisma.card.findFirst({
+      where: publicCardWhere(slug),
+      select: { id: true },
+    });
+    if (!card) throw new HttpError(404, "Not found");
+
+    // Same 204 for duplicates, so the response reveals nothing.
+    if (!isDuplicateReport(req.ip ?? "", slug)) {
+      await prisma.card.update({
+        where: { id: card.id },
+        data: { reportCount: { increment: 1 } },
+      });
+      // Conditional update: safe under concurrent reports.
+      await prisma.card.updateMany({
+        where: {
+          id: card.id,
+          status: "PUBLISHED",
+          reportCount: { gte: env.reportBlockThreshold },
+        },
+        data: { status: "BLOCKED" },
+      });
+    }
+    res.set("Cache-Control", "no-store");
+    res.status(204).end();
+  } catch (e) {
+    next(e);
+  }
+});
+
+// ============================================
+// [wp1] LINK PREVIEWS: GET /s/:slug (server-rendered OG tags + redirect)
+// ============================================
+// Share this URL (API host) instead of the SPA URL so social apps get a
+// preview. Helmet defaults stay on; only the CSP is replaced for this route
+// (one hashed inline redirect script, nothing else loadable), and
+// X-Robots-Tag keeps cards out of search engines.
+
+app.get("/s/:slug", async (req, res, next) => {
+  try {
+    const slug = req.params.slug;
+    const card = typeof slug === "string" && SlugSchema.safeParse(slug).success
+      ? await prisma.card.findFirst({
+          where: publicCardWhere(slug),
+          select: { slug: true, themeId: true },
+        })
+      : null;
+
+    res.set("Content-Type", "text/html; charset=utf-8");
+    res.set("Content-Security-Policy", LINK_PREVIEW_CSP);
+    res.set("X-Robots-Tag", "noindex, nofollow");
+
+    if (!card) {
+      res.set("Cache-Control", "no-store");
+      return res.status(404).send(renderNotFoundHtml(env.publicWebUrl));
+    }
+    // Short cache: a deleted/blocked card's preview disappears quickly.
+    res.set("Cache-Control", "public, max-age=60");
+    res.status(200).send(
+      renderCardPreviewHtml({
+        slug: card.slug,
+        themeId: card.themeId,
+        webBase: env.publicWebUrl,
+      }),
+    );
   } catch (e) {
     next(e);
   }

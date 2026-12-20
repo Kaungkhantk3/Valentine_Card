@@ -79,11 +79,43 @@ function parseWebOrigins(raw: string | undefined): string[] {
   return DEV_WEB_ORIGINS;
 }
 
+/** [wp1] Non-negative integer env var with a default; exits on garbage. */
+function parseNonNegativeInt(name: string, raw: string | undefined, def: number): number {
+  const v = (raw ?? "").trim();
+  if (v === "") return def;
+  if (!/^\d+$/.test(v)) {
+    console.error(`❌ ${name} must be a non-negative integer`);
+    process.exit(1);
+  }
+  return Number(v);
+}
+
+const webOrigins = parseWebOrigins(process.env.WEB_ORIGIN);
+
+/**
+ * [wp1] PUBLIC_WEB_URL: public base URL of the web app (scheme://host[/path]).
+ * Used by link previews (GET /s/:slug) for the redirect target and the static
+ * og:image. Defaults to the first WEB_ORIGIN entry (dev: http://localhost:5173).
+ */
+const publicWebUrl = process.env.PUBLIC_WEB_URL?.trim()
+  ? parseUrlOrExit("PUBLIC_WEB_URL", process.env.PUBLIC_WEB_URL.trim())
+      .href.replace(/\/+$/, "")
+  : (webOrigins[0] ?? "http://localhost:5173");
+
 export const env = {
   isProduction,
   port: Number(process.env.PORT || 4000),
   trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
-  webOrigins: parseWebOrigins(process.env.WEB_ORIGIN),
+  // webOrigins: parseWebOrigins(process.env.WEB_ORIGIN), // [wp1] parsed once above
+  webOrigins,
+  publicWebUrl,
+  // [wp1] Reports needed before a card is auto-blocked (status BLOCKED).
+  reportBlockThreshold: Math.max(
+    1,
+    parseNonNegativeInt("REPORT_BLOCK_THRESHOLD", process.env.REPORT_BLOCK_THRESHOLD, 5),
+  ),
+  // [wp1] Product decision: new cards expire after this many days (0 = never).
+  cardTtlDays: parseNonNegativeInt("CARD_TTL_DAYS", process.env.CARD_TTL_DAYS, 90),
   minio: {
     endPoint: process.env.MINIO_ENDPOINT || "localhost",
     port: Number(process.env.MINIO_PORT || 9000),
