@@ -3,10 +3,15 @@ import { SHAPES } from "../pages/create/shapes";
 import type { Template } from "../pages/create/templates";
 import { safeUrl } from "../lib/safeUrl";
 import {
+  EXPORT_H,
+  EXPORT_W,
   PREVIEW_FACTOR,
+  customBackground,
   fontClassFor,
   getPhotoForFrame,
-  getTemplate,
+  // getTemplate, // [wp5] resolveCardTemplate (theme + custom templates)
+  resolveCardTemplate,
+  stickerSrc,
   type Card,
   type FitMode,
 } from "../lib/card";
@@ -32,7 +37,9 @@ export default function CardRenderer({
   template,
   className = "w-full aspect-[9/16] rounded-2xl shadow-2xl overflow-visible bg-white relative",
 }: CardRendererProps) {
-  const tpl = template ?? getTemplate(card.templateId);
+  // const tpl = template ?? getTemplate(card.templateId); // [wp5]
+  const tpl = template ?? resolveCardTemplate(card);
+  const customBg = customBackground(card);
   // Unique per instance so two cards on one page don't share clipPath ids.
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const previewFactor = PREVIEW_FACTOR;
@@ -40,18 +47,41 @@ export default function CardRenderer({
   const freePlacement = frames.length === 0;
 
   return (
-    <div className={className}>
-      <img
-        src={tpl.backgroundSrc}
-        alt="template"
-        style={{
-          position: "absolute",
-          inset: 0,
-          width: "100%",
-          height: "100%",
-          objectFit: "cover",
-        }}
-      />
+    <div className={className} data-card-stage={card.slug}>
+      {/* [wp5] custom uploads use the same placement math as lib/renderCard */}
+      {customBg ? (
+        <div
+          aria-hidden="true"
+          style={{ position: "absolute", inset: 0, overflow: "hidden", borderRadius: "inherit" }}
+        >
+          <img
+            src={customBg.src}
+            alt=""
+            draggable={false}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              transformOrigin: "center",
+              transform: `translate(${(customBg.x / EXPORT_W) * 100}%, ${(customBg.y / EXPORT_H) * 100}%) scale(${customBg.scale})`,
+            }}
+          />
+        </div>
+      ) : (
+        <img
+          src={tpl.backgroundSrc}
+          alt="template"
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+          }}
+        />
+      )}
 
       <svg
         viewBox="0 0 1080 1920"
@@ -165,7 +195,8 @@ export default function CardRenderer({
         ?.slice()
         .sort((a, b) => (a.z ?? 0) - (b.z ?? 0))
         .map((s) => {
-          const src = safeUrl(s.src);
+          // const src = safeUrl(s.src); // [wp5] falls back to the theme sticker
+          const src = stickerSrc(s);
           if (!src) return null;
           return (
             <img

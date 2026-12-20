@@ -8,8 +8,9 @@ import CardUnavailable from "../components/CardUnavailable";
 import {
   CardError,
   getCard,
-  getTemplate,
+  // getTemplate, // [wp5]
   isAbortError,
+  resolveCardTemplate,
   type Card,
 } from "../lib/card";
 
@@ -198,7 +199,8 @@ export default function ReceiverPage() {
     return () => ac.abort();
   }, [slug, reloadKey]);
 
-  const tpl = useMemo(() => getTemplate(card?.templateId), [card?.templateId]);
+  // const tpl = useMemo(() => getTemplate(card?.templateId), [card?.templateId]); // [wp5]
+  const tpl = useMemo(() => (card ? resolveCardTemplate(card) : undefined), [card]);
 
   // [view-only] now done inside CardRenderer
   // function getPhotoForFrame(frameIndex: number) {

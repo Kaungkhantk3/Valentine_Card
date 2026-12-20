@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { Heart } from "lucide-react";
-import { templates } from "./create/templates";
+// import { templates } from "./create/templates"; // [wp5] resolveCardTemplate
 import ExportPage from "./ExportPage";
 import ManageLink from "../components/ManageLink";
 import { buildManageUrl, getCardToken } from "../lib/cardToken";
@@ -9,6 +9,7 @@ import {
   CardError,
   getCard,
   isAbortError,
+  resolveCardTemplate,
   type Card,
   type CardPhoto,
 } from "../lib/card";
@@ -155,10 +156,20 @@ export default function CardPage() {
       : "loading";
   const [exporting, setExporting] = useState(false);
 
-  const tpl = useMemo(() => {
-    const tid = card?.templateId ?? "t1";
-    return templates[tid] ?? templates.t1;
-  }, [card?.templateId]);
+  // [wp5] theme templates (xmas-*, ny-*) and "custom" backgrounds
+  // const tpl = useMemo(() => {
+  //   const tid = card?.templateId ?? "t1";
+  //   return templates[tid] ?? templates.t1;
+  // }, [card?.templateId]);
+  const tpl = useMemo(
+    () =>
+      resolveCardTemplate({
+        templateId: card?.templateId ?? "t1",
+        themeId: card?.themeId,
+        bgUrl: card?.bgUrl,
+      }),
+    [card?.templateId, card?.themeId, card?.bgUrl],
+  );
 
   function getPhotoForFrame(frameIndex: number) {
     const fromRel = card?.photos?.find((p) => p.frameIndex === frameIndex);

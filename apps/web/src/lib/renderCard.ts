@@ -9,6 +9,8 @@
 //    the editor and receiver render them), clipped by the shape scaled x2
 //  - stickers / text layers: x/y are already in 1080x1920 units relative to
 //    the center, so they are NOT multiplied by the preview factor
+//  - [wp5] custom backgrounds (templateId "custom"): cover-fit, then
+//    bgScale about the centre and (bgX, bgY) in 1080 units (customBackground)
 //  - paint order follows the DOM stacking: background, frame photos and the
 //    legacy message (z auto), free photos (z 15), stickers (20 + z),
 //    text layers (30 + z)
@@ -20,14 +22,23 @@ import {
   EXPORT_H,
   EXPORT_W,
   PREVIEW_FACTOR,
+  customBackground,
   getPhotoForFrame,
-  getTemplate,
+  // getTemplate, // [wp5] resolveCardTemplate covers theme + custom templates
+  resolveCardTemplate,
+  stickerSrc,
   type Card,
   type CardPhoto,
   type CardSticker,
   type CardTextLayer,
-  type CardTextStyle,
+  // type CardTextStyle, // [wp5] font stacks now come from themes/fonts
 } from "./card";
+import {
+  ensureTextStyleFonts,
+  ensureThemeFonts,
+  fontStackFor,
+  themeForCard,
+} from "../themes";
 
 export type RenderErrorKind = "image" | "tainted" | "unsupported";
 
@@ -66,18 +77,21 @@ const SHADOW_COLOR = "rgba(0,0,0,0.6)";
 
 const F = PREVIEW_FACTOR;
 
-// Same stacks as .font-* in index.css (canvas needs them spelled out).
-const FONT_STACK: Record<CardTextStyle, string> = {
-  handwritten: '"YourHandwrittenFont", Pacifico',
-  cursive: '"YourCursiveFont", cursive',
-  elegant: '"YourCursiveFont", cursive',
-  modern: "ui-sans-serif, system-ui",
-  classic: "ui-serif, Georgia, serif",
-};
-
-function fontStack(style: string | undefined | null): string {
-  return FONT_STACK[(style ?? "modern") as CardTextStyle] ?? FONT_STACK.modern;
-}
+// [wp5] replaced: placeholder families ("YourHandwrittenFont") that never
+// loaded, so canvas text fell back to a default face. Real stacks below.
+// const FONT_STACK: Record<CardTextStyle, string> = {
+//   handwritten: '"YourHandwrittenFont", Pacifico',
+//   cursive: '"YourCursiveFont", cursive',
+//   elegant: '"YourCursiveFont", cursive',
+//   modern: "ui-sans-serif, system-ui",
+//   classic: "ui-serif, Georgia, serif",
+// };
+//
+// function fontStack(style: string | undefined | null): string {
+//   return FONT_STACK[(style ?? "modern") as CardTextStyle] ?? FONT_STACK.modern;
+// }
+/** Same stacks as the .font-* classes in index.css (themes/fonts FONT_STACKS). */
+const fontStack = fontStackFor;
 
 // --- image loading ----------------------------------------------------------
 
@@ -265,17 +279,32 @@ function setTextShadow(
   ctx.shadowOffsetY = Math.cos(rotateRad) * d;
 }
 
-async function ensureFonts(styles: Array<string | undefined | null>) {
-  if (typeof document === "undefined" || !document.fonts) return;
-  const px = TEXT_FONT_PREVIEW_PX * F;
-  await Promise.all(
-    Array.from(new Set(styles)).map((s) =>
-      document.fonts
-        .load(`${TEXT_FONT_WEIGHT} ${px}px ${fontStack(s)}`)
-        .catch(() => undefined),
-    ),
-  );
-  await document.fonts.ready;
+// [wp5] replaced by the theme font helpers (same idea, real families).
+// async function ensureFonts(styles: Array<string | undefined | null>) {
+//   if (typeof document === "undefined" || !document.fonts) return;
+//   const px = TEXT_FONT_PREVIEW_PX * F;
+//   await Promise.all(
+//     Array.from(new Set(styles)).map((s) =>
+//       document.fonts
+//         .load(`${TEXT_FONT_WEIGHT} ${px}px ${fontStack(s)}`)
+//         .catch(() => undefined),
+//     ),
+//   );
+//   await document.fonts.ready;
+// }
+/**
+ * Wait until every face the text needs is loaded: canvas draws with
+ * whatever is available *now*, so text drawn before the @font-face finished
+ * downloading came out in a fallback font. Never rejects.
+ */
+async function ensureFonts(card: Card, styles: Array<string | undefined | null>) {
+  await Promise.all([
+    ensureTextStyleFonts(styles, TEXT_FONT_WEIGHT),
+    ensureThemeFonts(themeForCard(card), styles),
+  ]);
+  if (typeof document !== "undefined" && document.fonts) {
+    await document.fonts.ready.catch(() => undefined);
+  }
 }
 
 // --- layers -------------------------------------------------------------
@@ -321,7 +350,9 @@ export async function renderCardCanvas(
   card: Card,
   opts: RenderOptions = {},
 ): Promise<HTMLCanvasElement> {
-  const tpl = opts.template ?? getTemplate(card.templateId);
+  // const tpl = opts.template ?? getTemplate(card.templateId); // [wp5]
+  const tpl = opts.template ?? resolveCardTemplate(card);
+  const customBg = customBackground(card);
   const W = EXPORT_W;
   const H = EXPORT_H;
 
@@ -336,7 +367,8 @@ export async function renderCardCanvas(
   const useLegacyMessage = textLayers.length === 0 && !!card.message?.trim();
 
   // Start every download in parallel; layers await their own image.
-  const bgP = loadImage(tpl.backgroundSrc, cache);
+  // const bgP = loadImage(tpl.backgroundSrc, cache); // [wp5]
+  const bgP = loadImage(customBg?.src ?? tpl.backgroundSrc, cache);
   const frames = tpl.frames ?? [];
   const framePhotos = frames.map((_, i) => {
     const p = getPhotoForFrame(card, i);
@@ -349,10 +381,15 @@ export async function renderCardCanvas(
           .slice()
           .sort((a, b) => (a.frameIndex ?? 0) - (b.frameIndex ?? 0))
       : [];
-  const stickers = (card.stickers ?? []).filter((s) => safeUrl(s.src));
+  // const stickers = (card.stickers ?? []).filter((s) => safeUrl(s.src)); // [wp5]
+  const stickers = (card.stickers ?? [])
+    .map((s) => ({ s, src: stickerSrc(s) }))
+    .filter((x): x is { s: CardSticker; src: string } => !!x.src);
   [...framePhotos, ...freePhotos].forEach((p) => p && loadImage(p.url, cache).catch(() => {}));
-  stickers.forEach((s) => loadImage(s.src, cache).catch(() => {}));
+  // stickers.forEach((s) => loadImage(s.src, cache).catch(() => {}));
+  stickers.forEach(({ src }) => loadImage(src, cache).catch(() => {}));
   const fontsP = ensureFonts(
+    card,
     useLegacyMessage ? [card.textStyle] : textLayers.map((t) => t.style),
   );
 
@@ -361,9 +398,23 @@ export async function renderCardCanvas(
   const add = (z: number, draw: Layer["draw"]) => layers.push({ z, order: order++, draw });
 
   // Background (object-fit: cover)
+  // add(0, async () => {
+  //   const bg = await bgP;
+  //   ctx.save();
+  //   drawFitted(ctx, bg, 0, 0, W, H, "cover");
+  //   ctx.restore();
+  // });
+  // [wp5] white card base (the DOM stage is bg-white) + custom placement
   add(0, async () => {
     const bg = await bgP;
     ctx.save();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, W, H);
+    if (customBg) {
+      ctx.translate(W / 2 + customBg.x, H / 2 + customBg.y);
+      ctx.scale(customBg.scale, customBg.scale);
+      ctx.translate(-W / 2, -H / 2);
+    }
     drawFitted(ctx, bg, 0, 0, W, H, "cover");
     ctx.restore();
   });
@@ -395,9 +446,10 @@ export async function renderCardCanvas(
   });
 
   // Stickers (20 + z)
-  stickers.forEach((s) => {
+  stickers.forEach(({ s, src }) => {
     add(20 + n(s.z, 0), async () => {
-      const img = await loadImage(s.src, cache);
+      // const img = await loadImage(s.src, cache); // [wp5]
+      const img = await loadImage(src, cache);
       drawSticker(ctx, img, s);
     });
   });
@@ -539,9 +591,21 @@ export function downloadBlob(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Render and download the card as `valentine-<slug>.png`. */
+/** [wp5] `<theme>-card-<slug>.png`, e.g. `christmas-card-abc123.png`. */
+export function cardImageFilename(card: Pick<Card, "slug" | "themeId" | "templateId">): string {
+  const safeSlug = String(card.slug ?? "card").replace(/[^a-zA-Z0-9_-]/g, "") || "card";
+  return `${themeForCard(card).id}-card-${safeSlug}.png`;
+}
+
+// /** Render and download the card as `valentine-<slug>.png`. */
+// export async function downloadCardImage(card: Card, opts: RenderOptions = {}) {
+//   const blob = await renderCardToCanvas(card, opts);
+//   downloadBlob(blob, `valentine-${card.slug}.png`);
+//   return blob;
+// }
+/** Render and download the card as `<theme>-card-<slug>.png`. */
 export async function downloadCardImage(card: Card, opts: RenderOptions = {}) {
   const blob = await renderCardToCanvas(card, opts);
-  downloadBlob(blob, `valentine-${card.slug}.png`);
+  downloadBlob(blob, cardImageFilename(card));
   return blob;
 }

@@ -3,6 +3,8 @@
 // no editToken, no card id / child cardId; child ids are kept.
 
 import { templates, type Template } from "../pages/create/templates";
+import { findSticker, findTemplate, themeForCard } from "../themes";
+import { safeUrl } from "./safeUrl";
 
 /** Single source for the API base URL. */
 export const API = import.meta.env.VITE_API_URL as string;
@@ -104,6 +106,65 @@ export function getTemplate(templateId: string | undefined | null): Template {
   return (templateId && templates[templateId]) || templates.t1;
 }
 
+// ---------------------------------------------------------------------------
+// [wp5] Template resolution across themes + custom backgrounds
+// ---------------------------------------------------------------------------
+
+/** templateId of a card whose background is a user upload (card.bgUrl). */
+export const CUSTOM_TEMPLATE_ID = "custom";
+
+/**
+ * Template used to draw a card, for every surface (CardRenderer, renderCard):
+ *  - "custom": the card's own bgUrl as background, no frames (free placement)
+ *  - any theme template (xmas-*, ny-*, t1..t8) via findTemplate
+ *  - unknown ids: the legacy getTemplate fallback (t1)
+ */
+export function resolveCardTemplate(
+  card: Pick<Card, "templateId" | "themeId" | "bgUrl">,
+): Template {
+  if (card.templateId === CUSTOM_TEMPLATE_ID) {
+    const src = safeUrl(card.bgUrl);
+    if (src) {
+      return { id: CUSTOM_TEMPLATE_ID, name: "Custom background", backgroundSrc: src, frames: [] };
+    }
+    // custom without a usable upload: the theme's default background, still free placement
+    const fallback =
+      findTemplate(themeForCard(card).defaultTemplateId) ?? getTemplate(null);
+    return { ...fallback, id: CUSTOM_TEMPLATE_ID, frames: [] };
+  }
+  return findTemplate(card.templateId) ?? getTemplate(card.templateId);
+}
+
+/**
+ * Placement of a custom background, shared by the DOM stage and the canvas
+ * export so the download matches the screen.
+ *
+ * Semantics (WP3/WP4 editors must write the same):
+ *  - the image is first fitted like `object-fit: cover` to the 1080x1920 card
+ *  - then scaled by `bgScale` about the card centre
+ *  - then moved by (`bgX`, `bgY`) in 1080x1920 units (same units as stickers)
+ * i.e. card point p = C + (bgX, bgY) + bgScale * (cover(p) - C).
+ * Returns null when the card has no custom background.
+ */
+export type BgPlacement = { src: string; x: number; y: number; scale: number };
+
+export function customBackground(
+  card: Pick<Card, "templateId" | "bgUrl" | "bgX" | "bgY" | "bgScale">,
+): BgPlacement | null {
+  if (card.templateId !== CUSTOM_TEMPLATE_ID) return null;
+  const src = safeUrl(card.bgUrl);
+  if (!src) return null;
+  const num = (v: unknown, d: number) =>
+    typeof v === "number" && Number.isFinite(v) ? v : d;
+  const scale = num(card.bgScale, 1);
+  return {
+    src,
+    x: num(card.bgX, 0),
+    y: num(card.bgY, 0),
+    scale: scale > 0 ? scale : 1,
+  };
+}
+
 /** Photo for a template frame; legacy cards only have frame 0 via photoUrl. */
 export function getPhotoForFrame(
   card: Card,
@@ -200,4 +261,32 @@ export async function getCard(
     throw new CardError("server", "Unexpected server response", res.status);
   }
   return json as Card;
+}
+
+/**
+ * [wp5] Safe image URL of a placed sticker: its stored src, else the theme
+ * sticker registered under its stickerId (xmas-*, ny-*, valentine ids).
+ */
+export function stickerSrc(s: Pick<CardSticker, "src" | "stickerId">): string | undefined {
+  return safeUrl(s.src) ?? safeUrl(findSticker(s.stickerId)?.src);
+}
+
+/**
+ * [wp5] Report a public card (abuse). The API answers 204 (also for repeats).
+ * Throws CardError on failure.
+ */
+export async function reportCard(slug: string): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(`${API}/cards/${encodeURIComponent(slug)}/report`, {
+      method: "POST",
+    });
+  } catch {
+    throw new CardError("network", "Couldn't reach the server.");
+  }
+  if (res.status === 404) throw new CardError("notFound", "Card not found", 404);
+  if (res.status === 429) {
+    throw new CardError("server", "Too many reports, please try again later.", 429);
+  }
+  if (!res.ok) throw new CardError("server", "Something went wrong", res.status);
 }
