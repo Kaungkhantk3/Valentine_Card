@@ -5,6 +5,14 @@ import { SHAPES } from "./create/shapes";
 import { templates } from "./create/templates";
 import type { RevealType } from "./reveal";
 import { safeUrl } from "../lib/safeUrl";
+import {
+  API,
+  PREVIEW_W,
+  fontClass,
+  type Card,
+  type CardPhoto,
+  type FitMode,
+} from "../lib/card";
 
 // Lazy load reveal components - only loaded when needed
 const RevealSelector = lazy(() => import("./reveal/RevealSelector"));
@@ -20,8 +28,11 @@ const ConfettiExplosion = lazy(() =>
   })),
 );
 
+/* [shared] now from lib/card.ts
 const API = import.meta.env.VITE_API_URL as string;
 const PREVIEW_W = 320;
+*/
+
 
 // [cleanup] unused types (animations moved to AnimationComponents)
 // type Particle = {
@@ -41,6 +52,7 @@ const PREVIEW_W = 320;
 //   type: "sparkle" | "heart" | "star";
 // };
 
+/* [shared] card types now come from lib/card.ts
 type Shape = "circle" | "heart" | "triangle" | "square";
 type FitMode = "cover" | "contain";
 
@@ -99,7 +111,10 @@ type Card = {
   textLayers?: CardTextLayer[];
   createdAt: string;
 };
+*/
 
+
+/* [shared] fontClass now comes from lib/card.ts
 const fontClass = {
   handwritten: "font-handwritten",
   cursive: "font-cursive",
@@ -107,6 +122,8 @@ const fontClass = {
   classic: "font-classic",
   elegant: "font-cursive",
 } as const;
+*/
+
 
 type Stage = "selector" | "reveal" | "envelope" | "opening" | "card";
 

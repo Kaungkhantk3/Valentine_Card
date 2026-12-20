@@ -5,7 +5,17 @@ import { SHAPES } from "./create/shapes";
 import ExportPage from "./ExportPage";
 import ManageLink from "../components/ManageLink";
 import { buildManageUrl, getCardToken } from "../lib/cardToken";
+import {
+  PREVIEW_W,
+  getCard,
+  isAbortError,
+  type Card,
+  type CardPhoto,
+  type CardSticker,
+  type FitMode,
+} from "../lib/card";
 
+/* [shared] API/PREVIEW_W/fontClass now come from lib/card.ts
 const API = import.meta.env.VITE_API_URL as string;
 const PREVIEW_W = 320;
 // [cleanup] unused here (text is drawn on canvas)
@@ -17,6 +27,9 @@ const PREVIEW_W = 320;
 //   elegant: "font-cursive",
 // } as const;
 
+*/
+
+/* [shared] card types now come from lib/card.ts
 type Shape = "circle" | "heart" | "triangle" | "square";
 type FitMode = "cover" | "contain";
 
@@ -74,6 +87,8 @@ type Card = {
   textLayers?: CardTextLayer[];
   createdAt: string;
 };
+*/
+
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -155,22 +170,39 @@ export default function CardPage() {
     return slug && token ? buildManageUrl(slug, token) : null;
   }, [slug]);
 
+  // [shared] replaced by getCard() from lib/card.ts (typed errors + abort on unmount)
+  // useEffect(() => {
+  //   async function run() {
+  //     try {
+  //       setError("");
+  //       setLoading(true);
+  //       const res = await fetch(`${API}/cards/${slug}`);
+  //       const json = await res.json();
+  //       if (!res.ok) throw new Error(json?.error ?? "Not found");
+  //       setCard(json);
+  //     } catch (e: any) {
+  //       setError(e?.message ?? "Unknown error");
+  //     } finally {
+  //       setLoading(false);
+  //     }
+  //   }
+  //   if (slug) run();
+  // }, [slug]);
   useEffect(() => {
-    async function run() {
-      try {
-        setError("");
-        setLoading(true);
-        const res = await fetch(`${API}/cards/${slug}`);
-        const json = await res.json();
-        if (!res.ok) throw new Error(json?.error ?? "Not found");
-        setCard(json);
-      } catch (e: any) {
-        setError(e?.message ?? "Unknown error");
-      } finally {
-        setLoading(false);
-      }
-    }
-    if (slug) run();
+    if (!slug) return;
+    const ac = new AbortController();
+    setError("");
+    setLoading(true);
+    getCard(slug, { signal: ac.signal })
+      .then((c) => setCard(c))
+      .catch((e: unknown) => {
+        if (isAbortError(e)) return;
+        setError(e instanceof Error ? e.message : "Unknown error");
+      })
+      .finally(() => {
+        if (!ac.signal.aborted) setLoading(false);
+      });
+    return () => ac.abort();
   }, [slug]);
 
   async function drawStickers(

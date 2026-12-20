@@ -11,8 +11,20 @@ import { useNavigate } from "react-router-dom";
 import { SHAPES } from "./create/shapes";
 import { getCardToken } from "../lib/cardToken";
 import { safeUrl } from "../lib/safeUrl";
+import {
+  API,
+  PREVIEW_W,
+  fontClass,
+  type Card,
+  type CardPhoto,
+  type FitMode,
+} from "../lib/card";
 
+/* [shared] PREVIEW_W now from lib/card.ts
 const PREVIEW_W = 320;
+*/
+
+/* [shared] fontClass now comes from lib/card.ts
 const fontClass = {
   handwritten: "font-handwritten",
   cursive: "font-cursive",
@@ -20,6 +32,8 @@ const fontClass = {
   classic: "font-classic",
   elegant: "font-cursive",
 } as const;
+*/
+
 
 // [hardening] token storage centralised in lib/cardToken
 // // Helper to get editToken from localStorage
@@ -27,6 +41,7 @@ const fontClass = {
 //   return localStorage.getItem(`card_${slug}_editToken`);
 // }
 
+/* [shared] card types now come from lib/card.ts
 type Shape = "circle" | "heart" | "triangle" | "square";
 type FitMode = "cover" | "contain";
 
@@ -84,6 +99,8 @@ type Card = {
   textLayers?: CardTextLayer[];
   createdAt: string;
 };
+*/
+
 
 type Template = {
   id: string;
@@ -189,7 +206,7 @@ export default function ExportPage({
       // }
 
       const uploadRes = await fetch(
-        `${import.meta.env.VITE_API_URL}/upload-card-image`,
+        `${API}/upload-card-image`,
         {
           method: "POST",
           headers: { Authorization: `Bearer ${editToken}` },
