@@ -187,6 +187,18 @@ cd apps/api
 npm prisma studio
 ```
 
+## 🔒 Security Configuration
+
+The API reads these settings from `apps/api/.env` (see `apps/api/.env.example`):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `WEB_ORIGIN` | dev: `http://localhost:5173`, `http://localhost:4173` (+127.0.0.1) | Comma-separated CORS allowlist of exact origins. **Required in production.** |
+| `TRUST_PROXY` | `false` | Express `trust proxy`. Set to `1` behind a single reverse proxy/load balancer so rate limits see the real client IP. |
+| `MINIO_PUBLIC_BASE_URL` | – | Public base URL of the bucket. Card photo URLs must live under `<MINIO_PUBLIC_BASE_URL>/<MINIO_BUCKET>/photos/`. |
+
+Rate limits (per IP, per 15 minutes): 100 requests overall, 30 uploads, 10 card creations.
+
 ## 📦 Building for Production
 
 ### Build Frontend

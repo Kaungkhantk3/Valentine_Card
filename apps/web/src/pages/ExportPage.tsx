@@ -166,16 +166,19 @@ export default function ExportPage({
       const formData = new FormData();
       formData.append("file", imageBlob, "valentine-card.png");
 
-      // Add editToken if available for ownership verification
+      // [hardening] token now goes in the Authorization header (API requires it)
+      // // Add editToken if available for ownership verification
+      // const editToken = getEditToken(card.slug);
+      // if (editToken) {
+      //   formData.append("editToken", editToken);
+      // }
       const editToken = getEditToken(card.slug);
-      if (editToken) {
-        formData.append("editToken", editToken);
-      }
 
       const uploadRes = await fetch(
         `${import.meta.env.VITE_API_URL}/upload-card-image`,
         {
           method: "POST",
+          headers: editToken ? { Authorization: `Bearer ${editToken}` } : {},
           body: formData,
         },
       );
