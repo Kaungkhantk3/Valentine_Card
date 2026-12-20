@@ -64,6 +64,12 @@ export type CardTextLayer = {
 export type Card = {
   slug: string;
   templateId: string;
+  // [themes] seasonal theme + custom background (templateId "custom")
+  themeId?: string | null; // "valentine" | "christmas" | "newyear" (see themes/)
+  bgUrl?: string | null;
+  bgX?: number | null;
+  bgY?: number | null;
+  bgScale?: number | null;
   // legacy single-photo fields (pre multi-photo cards)
   photoUrl: string;
   message: string;
