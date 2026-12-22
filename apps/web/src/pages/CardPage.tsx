@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { Heart } from "lucide-react";
+// import { Heart } from "lucide-react"; // [wp5]
+import { Loader2 } from "lucide-react";
+import { themeForCard } from "../themes";
+import { ThemeProvider } from "../themes/ThemeProvider";
 // import { templates } from "./create/templates"; // [wp5] resolveCardTemplate
 import ExportPage from "./ExportPage";
 import ManageLink from "../components/ManageLink";
@@ -551,8 +554,14 @@ export default function CardPage() {
 
   if (status === "loading") {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-gradient-to-br from-pink-100 via-pink-50 to-purple-100 text-pink-600">
-        <Heart className="w-12 h-12 fill-pink-500 text-pink-500 animate-pulse" />
+      // [wp5] neutral until the card (and so its theme) is known
+      // <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-gradient-to-br from-pink-100 via-pink-50 to-purple-100 text-pink-600">
+      //   <Heart className="w-12 h-12 fill-pink-500 text-pink-500 animate-pulse" />
+      <div
+        role="status"
+        className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-50 text-slate-500"
+      >
+        <Loader2 className="w-10 h-10 animate-spin motion-reduce:animate-none" aria-hidden="true" />
         <p className="font-semibold">Loading card...</p>
       </div>
     );
@@ -569,12 +578,20 @@ export default function CardPage() {
     );
   }
 
+  // [wp5] every card surface follows the card's theme
+  const theme = themeForCard(card);
+
   if (!isOwner) {
-    return <CardViewPage card={card} template={tpl} />;
+    // return <CardViewPage card={card} template={tpl} />;
+    return (
+      <ThemeProvider theme={theme} target="document">
+        <CardViewPage card={card} template={tpl} />
+      </ThemeProvider>
+    );
   }
 
   return (
-    <div>
+    <ThemeProvider theme={theme} target="document">
       {/* {loading && <div>Loading...</div>} */}
       {/* {error && <div style={{ color: "crimson" }}>{error}</div>} */}
 
@@ -589,6 +606,6 @@ export default function CardPage() {
           {manageUrl && <ManageLink url={manageUrl} />}
         </ExportPage>
       )}
-    </div>
+    </ThemeProvider>
   );
 }
