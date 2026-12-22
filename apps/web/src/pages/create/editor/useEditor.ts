@@ -34,6 +34,7 @@ import {
   saveDraft,
   savePhotoBlob,
   saveBgBlob,
+  setDraftScope,
   loadBgSource,
 } from "./draft";
 import { getEditorCopy } from "./copy";
@@ -46,6 +47,8 @@ import {
   type BgSource,
 } from "./background/bake";
 import { setCardToken } from "../../../lib/cardToken";
+import { CardError, getCard, isAbortError } from "../../../lib/card";
+import { docFromCard } from "./fromCard";
 
 export type PublishState =
   | { phase: "idle" }
@@ -65,10 +68,25 @@ function persist(doc: EditorDoc) {
   else saveDraft(doc);
 }
 
+export type ReplyState =
+  | { status: "none" }
+  | { status: "loading" | "ready"; slug: string }
+  | { status: "notFound" | "error"; slug: string };
+
 export function useEditor() {
   // const copy = getEditorCopy();
   const nav = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  // [wp4] /create?replyTo=<slug>: reply to a card (own draft scope). Read
+  // once; CreatePage remounts the editor when it changes.
+  const [replyTo] = useState<string | null>(() => {
+    const r = searchParams.get("replyTo")?.trim() || null;
+    setDraftScope(r);
+    return r;
+  });
+  const [reply, setReply] = useState<ReplyState>(() =>
+    replyTo ? { status: "loading", slug: replyTo } : { status: "none" },
+  );
   // [wp4] /create?theme=<id> picks the theme (unknown -> valentine)
   const [urlTheme] = useState<ThemeId | null>(() => {
     const t = searchParams.get("theme");
@@ -84,7 +102,8 @@ export function useEditor() {
   const copy = useMemo(() => getEditorCopy(doc.themeId), [doc.themeId]);
   const theme = getTheme(doc.themeId);
 
-  const [ready, setReady] = useState(() => !hasDraft());
+  // const [ready, setReady] = useState(() => !hasDraft());
+  const [ready, setReady] = useState(() => !hasDraft() && !replyTo);
   const [restored, setRestored] = useState(false);
   const [error, setError] = useState("");
   const [busyPhotos, setBusyPhotos] = useState(0);
@@ -134,17 +153,45 @@ export function useEditor() {
         Object.values(d?.photos ?? {}).forEach((p) =>
           URL.revokeObjectURL(p.previewUrl),
         );
+        if (d?.bg) URL.revokeObjectURL(d.bg.previewUrl);
         return;
       }
+      // [wp4] reply without a draft yet: copy the parent card
+      if (!d && replyTo) {
+        try {
+          const card = await getCard(replyTo);
+          if (cancelled) return;
+          const doc = docFromCard(card);
+          store.load(doc);
+          initialDoc.current = doc;
+          setReply({ status: "ready", slug: replyTo });
+        } catch (e) {
+          if (cancelled || isAbortError(e)) return;
+          setReply({
+            status:
+              e instanceof CardError && (e.kind === "notFound" || e.kind === "gone")
+                ? "notFound"
+                : "error",
+            slug: replyTo,
+          });
+        }
+        void gcBlobs(null);
+        setReady(true);
+        return;
+      }
+      if (replyTo) setReply({ status: "ready", slug: replyTo });
       if (d) {
-        Object.values(d.photos).forEach((p) => trackUrl(p.previewUrl));
+        // Object.values(d.photos).forEach((p) => trackUrl(p.previewUrl));
+        Object.values(d.photos).forEach((p) => {
+          if (!p.remoteUrl) trackUrl(p.previewUrl); // [wp4] remote: not ours
+        });
         if (d.bg) trackUrl(d.bg.previewUrl); // [wp4]
         store.load(d);
         initialDoc.current = d;
         setRestored(true);
         // [wp4] an explicit ?theme=… that differs from the draft switches it
         // (one undo step back to the draft's theme)
-        if (urlTheme && urlTheme !== d.themeId) actions.setTheme(urlTheme);
+        if (urlTheme && !replyTo && urlTheme !== d.themeId) actions.setTheme(urlTheme);
       }
       void gcBlobs(d);
       setReady(true);
@@ -429,6 +476,7 @@ export function useEditor() {
         stickers: stickerBody,
         textLayers: textBody,
         revealType: d.revealType,
+        parentSlug: replyTo ?? undefined, // [wp4] reply
         // [wp4] custom background: already baked to 1080x1920 (no offset)
         ...(bg && bgUrl ? { bgUrl, bgX: 0, bgY: 0, bgScale: 1 } : {}),
       });
@@ -447,7 +495,7 @@ export function useEditor() {
             : "Something went wrong. Please try again.",
       });
     }
-  }, [nav]);
+  }, [nav, replyTo]);
 
   const dismissPublishError = useCallback(
     () => setPublish({ phase: "idle" }),
@@ -480,6 +528,7 @@ export function useEditor() {
       editBackground,
       applyBackground,
       closeCropper,
+      reply,
     }),
     [
       copy,
@@ -504,6 +553,7 @@ export function useEditor() {
       editBackground,
       applyBackground,
       closeCropper,
+      reply,
     ],
   );
 }

@@ -8,11 +8,25 @@ import { findTemplate, isThemeId, themeFromTemplateId } from "../../../themes";
 import type { EditorBg, EditorDoc, EditorPhoto } from "./model";
 import { CUSTOM_ID, MAIN_TEXT_ID, isRevealType } from "./model";
 import { retemplate } from "./actions";
+import { safeUrl } from "../../../lib/safeUrl";
 import { getTheme } from "../../../themes";
 import { deleteBlobs, getBlob, listBlobs, putBlob } from "./draftDb";
 
-const DRAFT_KEY = "card-editor-draft-v1";
-const DRAFT_ID_KEY = "card-editor-draft-id";
+// [wp4] keys are scoped: a reply draft (per parent slug) never clobbers the
+// new-card draft. The default scope keeps the original key names.
+// const DRAFT_KEY = "card-editor-draft-v1";
+// const DRAFT_ID_KEY = "card-editor-draft-id";
+const BASE_DRAFT_KEY = "card-editor-draft-v1";
+const BASE_DRAFT_ID_KEY = "card-editor-draft-id";
+let DRAFT_KEY = BASE_DRAFT_KEY;
+let DRAFT_ID_KEY = BASE_DRAFT_ID_KEY;
+
+/** [wp4] null = new card; a slug = the reply to that card. */
+export function setDraftScope(replyTo: string | null): void {
+  const sfx = replyTo ? `:reply:${replyTo}` : "";
+  DRAFT_KEY = BASE_DRAFT_KEY + sfx;
+  DRAFT_ID_KEY = BASE_DRAFT_ID_KEY + sfx;
+}
 const STALE_MS = 3 * 24 * 60 * 60 * 1000;
 
 type StoredPhoto = Omit<EditorPhoto, "file" | "previewUrl">;
@@ -177,6 +191,12 @@ export async function loadDraft(): Promise<EditorDoc | null> {
   await Promise.all(
     Object.entries(d.doc.photos ?? {}).map(async ([k, p]) => {
       if (!p || typeof p.id !== "string" || !okPhoto(p)) return;
+      // [wp4] remote photos (reply) have no blob: reuse their URL
+      if (typeof p.remoteUrl === "string") {
+        const url = safeUrl(p.remoteUrl);
+        if (url) photos[Number(k)] = { ...p, remoteUrl: url, previewUrl: url };
+        return;
+      }
       const rec = await getBlob(p.id);
       if (!rec?.blob) return;
       // the API checks the file extension, so keep one that matches the type

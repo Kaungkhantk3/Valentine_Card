@@ -1,7 +1,9 @@
 // [wp3] The card editor page (mobile-first; side panel on desktop).
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RotateCcw } from "lucide-react";
+import { ExternalLink, Reply, RotateCcw } from "lucide-react";
+import { Link } from "react-router-dom";
+import type { ThemeId } from "../../../themes";
 import { useEditor } from "./useEditor";
 import Stage from "./Stage";
 import {
@@ -48,6 +50,52 @@ function useMediaQuery(q: string): boolean {
     return () => mq.removeEventListener("change", on);
   }, [q]);
   return m;
+}
+
+// [wp4] CardUnavailable-style screen for /create?replyTo=<missing card>
+function ReplyUnavailable({
+  notFound,
+  themeId,
+}: {
+  notFound: boolean;
+  themeId: ThemeId;
+}) {
+  const btn =
+    "inline-flex min-h-11 items-center justify-center rounded-full px-6 font-extrabold transition active:scale-95 motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500";
+  return (
+    <div className="flex min-h-[100dvh] items-center justify-center bg-[#FFF9FB] px-6">
+      <div className="w-full max-w-sm rounded-3xl border border-white bg-white/80 p-8 text-center shadow-xl">
+        <div className="mb-4 text-5xl" aria-hidden>
+          {notFound ? "💌" : "📡"}
+        </div>
+        <h1 className="mb-2 text-2xl font-bold text-pink-600">
+          {notFound ? "This card isn't available" : "Couldn't load the card"}
+        </h1>
+        <p className="mb-6 text-slate-600">
+          {notFound
+            ? "The card you're replying to may have expired or been removed. You can still make a new card."
+            : "Please check your connection and try again."}
+        </p>
+        <div className="flex flex-col gap-2">
+          {!notFound && (
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className={`${btn} border border-pink-200 bg-white text-pink-600`}
+            >
+              Try again
+            </button>
+          )}
+          <Link
+            to={`/create?theme=${themeId}`}
+            className={`${btn} bg-pink-500 text-white shadow-lg shadow-pink-200`}
+          >
+            Start a new card
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export default function EditorPage() {
@@ -121,6 +169,16 @@ export default function EditorPage() {
 
   const skin = editorSkin(doc.themeId);
 
+  // [wp4] reply to a card that can't be loaded
+  if (api.reply.status === "notFound" || api.reply.status === "error") {
+    return (
+      <ReplyUnavailable
+        notFound={api.reply.status === "notFound"}
+        themeId={doc.themeId}
+      />
+    );
+  }
+
   return (
     // [wp4] theme context + seasonal tint (valentine: unchanged colours)
     <ThemeProvider theme={api.theme} style={skin.vars}>
@@ -139,6 +197,23 @@ export default function EditorPage() {
         onPublish={api.handleCreate}
         publishing={publishing}
       />
+
+      {/* [wp4] reply banner */}
+      {api.reply.status === "ready" && (
+        <div className="z-20 flex shrink-0 items-center justify-center gap-2 border-b border-pink-100 bg-pink-50/90 px-3 py-1.5 text-xs font-bold text-pink-700">
+          <Reply className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span className="truncate">{copy.replyingTo}</span>
+          <a
+            href={`/v/${encodeURIComponent(api.reply.slug)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full bg-white px-2.5 font-extrabold text-pink-600 shadow-sm hover:bg-pink-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500"
+          >
+            {copy.viewOriginal}
+            <ExternalLink className="h-3 w-3" aria-hidden />
+          </a>
+        </div>
+      )}
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* <main className="relative min-h-0 flex-1 bg-[radial-gradient(ellipse_at_center,rgba(251,207,232,0.55),transparent_70%)] p-3 sm:p-4 lg:p-8"> */}
@@ -170,7 +245,8 @@ export default function EditorPage() {
             />
           ) : (
             <div className="flex h-full items-center justify-center text-sm font-bold text-pink-300">
-              Loading your draft…
+              {/* Loading your draft… */}
+              {api.reply.status === "loading" ? "Loading the card…" : "Loading your draft…"}
             </div>
           )}
 

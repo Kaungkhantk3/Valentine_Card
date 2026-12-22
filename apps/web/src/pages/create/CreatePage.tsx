@@ -1,10 +1,16 @@
 // [wp3] The editor was rebuilt under ./editor (transform engine, undo/redo,
 // draft autosave, new mobile-first UI). The previous implementation is kept
 // below, commented out, for reference.
+import { useSearchParams } from "react-router-dom";
 import EditorPage from "./editor/EditorPage";
 
+// export default function CreatePage() {
+//   return <EditorPage />;
+// }
+// [wp4] a new editor instance (own draft scope) per reply target
 export default function CreatePage() {
-  return <EditorPage />;
+  const [params] = useSearchParams();
+  return <EditorPage key={params.get("replyTo")?.trim() || "new"} />;
 }
 
 // [wp3] replaced:
