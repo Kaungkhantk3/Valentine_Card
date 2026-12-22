@@ -10,7 +10,7 @@ interface HeartPosition {
   isShaking: boolean;
 }
 
-export default function FindTheRealHeart({ onUnlock }: RevealMechanismProps) {
+export default function FindTheRealHeart({ onUnlock, skin }: RevealMechanismProps) {
   const heartCount = 12; // Fixed to 12 hearts (4 columns x 3 rows)
   const [hearts, setHearts] = useState<HeartPosition[]>([]);
   const [hasWon, setHasWon] = useState(false);
@@ -88,6 +88,16 @@ export default function FindTheRealHeart({ onUnlock }: RevealMechanismProps) {
 
   return (
     <div className="relative z-10 w-full h-full flex flex-col items-center justify-center px-6 animate-fadeIn">
+      {skin ? (
+        <div className="text-center mb-8">
+          <h1 className="text-4xl font-bold mb-3" style={{ color: skin.title, fontFamily: skin.font }}>
+            {skin.labels.findHeart}
+          </h1>
+          <p className="text-lg" style={{ color: skin.muted }}>
+            {skin.hints.findHeart}
+          </p>
+        </div>
+      ) : (
       <div className="text-center mb-8">
         <h1 className="text-4xl font-bold text-pink-600 mb-3 font-accent">
           Find the Real Heart 💕
@@ -96,6 +106,7 @@ export default function FindTheRealHeart({ onUnlock }: RevealMechanismProps) {
           One heart holds the key to your card
         </p>
       </div>
+      )}
 
       {/* Hearts Container */}
       <div className="relative w-full max-w-md aspect-square">
@@ -104,6 +115,7 @@ export default function FindTheRealHeart({ onUnlock }: RevealMechanismProps) {
             key={heart.id}
             onClick={() => handleHeartTap(heart.id)}
             disabled={hasWon}
+            aria-label={skin ? `Option ${heart.id + 1}` : undefined}
             className={`absolute w-16 h-16 transition-all duration-300 cursor-pointer
               ${heart.isShaking ? "animate-shake" : "animate-heartbeat"}
               ${hasWon && heart.isCorrect ? "animate-pulse scale-150 z-10" : ""}
@@ -117,21 +129,37 @@ export default function FindTheRealHeart({ onUnlock }: RevealMechanismProps) {
               animationDelay: `${heart.id * 0.1}s`,
             }}
           >
+            {skin ? (
+              <img
+                src={skin.find.item}
+                alt=""
+                draggable={false}
+                className="w-full h-full object-contain pointer-events-none drop-shadow-lg transition-all duration-300"
+                style={hasWon && heart.isCorrect ? { filter: skin.find.winFilter } : undefined}
+              />
+            ) : (
             <Heart
               className={`w-full h-full transition-all duration-300
                 ${hasWon && heart.isCorrect ? "text-pink-500 fill-pink-500" : "text-pink-400 fill-pink-400"}
               `}
               strokeWidth={1.5}
             />
+            )}
           </button>
         ))}
       </div>
 
       {hasWon && (
         <div className="mt-8 text-center animate-fadeIn">
+          {skin ? (
+            <p className="text-2xl font-semibold" style={{ color: skin.title }}>
+              {skin.find.found}
+            </p>
+          ) : (
           <p className="text-2xl font-semibold text-pink-600">
             You found it! ✨
           </p>
+          )}
         </div>
       )}
 

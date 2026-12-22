@@ -57,7 +57,14 @@ export function HeartRain() {
   );
 }
 
-export function ConfettiExplosion({ show }: { show: boolean }) {
+export function ConfettiExplosion({
+  show,
+  emojis,
+}: {
+  show: boolean;
+  /** [wp5] seasonal glyphs for sparkle / heart / star (default ✨ 💕 ⭐). */
+  emojis?: [string, string, string];
+}) {
   const confetti = useMemo<Confetti[]>(() => {
     if (!show) return [];
 
@@ -92,9 +99,9 @@ export function ConfettiExplosion({ show }: { show: boolean }) {
             } as React.CSSProperties
           }
         >
-          {c.type === "sparkle" && "✨"}
-          {c.type === "heart" && "💕"}
-          {c.type === "star" && "⭐"}
+          {c.type === "sparkle" && (emojis?.[0] ?? "✨")}
+          {c.type === "heart" && (emojis?.[1] ?? "💕")}
+          {c.type === "star" && (emojis?.[2] ?? "⭐")}
         </div>
       ))}
     </div>

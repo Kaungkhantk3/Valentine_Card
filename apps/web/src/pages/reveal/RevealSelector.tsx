@@ -1,11 +1,75 @@
 import { Heart, Users, Sparkles, Lock } from "lucide-react";
 import type { RevealType } from "./types";
+import type { RevealSkin } from "./skins";
 
 interface RevealSelectorProps {
   onSelect: (type: RevealType) => void;
+  /** [wp5] seasonal look; undefined = original valentine selector. */
+  skin?: RevealSkin;
+  /** [wp5] heading for the skinned selector, e.g. "A Christmas card is waiting 🎄". */
+  heading?: string;
 }
 
-export default function RevealSelector({ onSelect }: RevealSelectorProps) {
+const SKIN_ORDER: RevealType[] = ["findHeart", "bringTogether", "scratchCard", "breakHeart"];
+
+function SkinnedSelector({ onSelect, skin, heading }: Required<Pick<RevealSelectorProps, "onSelect" | "skin">> & { heading?: string }) {
+  const icon: Record<RevealType, string> = {
+    findHeart: skin.find.item,
+    bringTogether: skin.bring.right,
+    scratchCard: skin.scratch.revealImage,
+    breakHeart: skin.lock.target,
+  };
+  return (
+    <div className="relative z-10 w-full max-w-4xl px-5 py-10 animate-fadeIn">
+      <div className="text-center mb-10">
+        <h1 className="text-4xl sm:text-5xl font-bold mb-4 leading-tight" style={{ color: skin.title, fontFamily: skin.font }}>
+          {heading ?? "A card is waiting"}
+        </h1>
+        <p className="text-lg sm:text-xl" style={{ color: skin.muted }}>
+          Choose how you&apos;d like to reveal it
+        </p>
+      </div>
+      <div className="grid sm:grid-cols-2 gap-4 sm:gap-6">
+        {SKIN_ORDER.map((t) => (
+          <button
+            key={t}
+            type="button"
+            onClick={() => onSelect(t)}
+            data-reveal={t}
+            className="group relative rounded-2xl p-5 sm:p-7 text-left sm:text-center flex sm:flex-col items-center gap-4 transition-all duration-300 hover:-translate-y-1 motion-reduce:hover:translate-y-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+            style={{ background: skin.panel, border: `1px solid ${skin.panelBorder}`, backdropFilter: "blur(8px)", color: skin.text }}
+          >
+            <span
+              className="grid place-items-center w-16 h-16 sm:w-20 sm:h-20 shrink-0 rounded-full transition-transform duration-300 group-hover:scale-110"
+              style={{ background: "rgba(255,255,255,0.1)", boxShadow: `inset 0 0 0 1px ${skin.panelBorder}` }}
+            >
+              <img src={icon[t]} alt="" className="w-11 h-11 sm:w-14 sm:h-14 object-contain" draggable={false} />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-xl sm:text-2xl font-bold mb-1" style={{ color: skin.title }}>
+                {skin.labels[t]}
+              </span>
+              <span className="block text-sm" style={{ color: skin.muted }}>
+                {skin.hints[t]}
+              </span>
+            </span>
+          </button>
+        ))}
+      </div>
+      <p className="text-center text-sm mt-8" style={{ color: skin.muted }}>
+        Pick your favourite way to unwrap this special moment ✨
+      </p>
+      <style>{`
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+        .animate-fadeIn { animation: fadeIn 0.6s ease-out; }
+        @media (prefers-reduced-motion: reduce) { .animate-fadeIn { animation: none; } }
+      `}</style>
+    </div>
+  );
+}
+
+export default function RevealSelector({ onSelect, skin, heading }: RevealSelectorProps) {
+  if (skin) return <SkinnedSelector onSelect={onSelect} skin={skin} heading={heading} />;
   return (
     <div className="relative z-10 w-full max-w-4xl px-6 animate-fadeIn">
       <div className="text-center mb-12">

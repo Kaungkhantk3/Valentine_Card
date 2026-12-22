@@ -9,6 +9,7 @@ interface Position {
 export default function BringTogether({
   onUnlock,
   config,
+  skin,
 }: RevealMechanismProps) {
   const snapDistance = (config as BringTogetherConfig)?.snapDistance ?? 80;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -105,6 +106,16 @@ export default function BringTogether({
 
   return (
     <div className="relative z-10 w-full h-full flex flex-col items-center justify-center px-6 animate-fadeIn">
+      {skin ? (
+        <div className="text-center mb-8">
+          <h1 className="text-4xl font-bold mb-3" style={{ color: skin.title, fontFamily: skin.font }}>
+            {skin.labels.bringTogether}
+          </h1>
+          <p className="text-lg" style={{ color: skin.muted }}>
+            {skin.hints.bringTogether}
+          </p>
+        </div>
+      ) : (
       <div className="text-center mb-8">
         <h1 className="text-4xl font-bold text-pink-600 mb-3 font-accent">
           Bring Together 💑
@@ -113,12 +124,24 @@ export default function BringTogether({
           Drag them together to unlock your card
         </p>
       </div>
+      )}
 
       {/* Interactive Container */}
       <div
         ref={containerRef}
-        className="relative w-full max-w-lg aspect-video bg-gradient-to-br from-pink-50 to-purple-50 rounded-3xl shadow-xl overflow-hidden touch-none"
-        style={{ willChange: dragging ? "transform" : "auto" }}
+        className={`relative w-full max-w-lg aspect-video rounded-3xl shadow-xl overflow-hidden touch-none ${
+          skin ? "" : "bg-gradient-to-br from-pink-50 to-purple-50"
+        }`}
+        style={
+          skin
+            ? {
+                willChange: dragging ? "transform" : "auto",
+                background: skin.panel,
+                border: `1px solid ${skin.panelBorder}`,
+                backdropFilter: "blur(8px)",
+              }
+            : { willChange: dragging ? "transform" : "auto" }
+        }
       >
         {/* Connection Line */}
         {!hasSnapped && (
@@ -131,7 +154,7 @@ export default function BringTogether({
               y1={`${fixedPos.y}%`}
               x2={`${movablePos.x}%`}
               y2={`${movablePos.y}%`}
-              stroke="rgba(236, 72, 153, 0.3)"
+              stroke={skin ? skin.bring.line : "rgba(236, 72, 153, 0.3)"}
               strokeWidth="2"
               strokeDasharray="5,5"
             />
@@ -150,8 +173,9 @@ export default function BringTogether({
           }}
         >
           <img
-            src="/avatars/boy.png"
-            alt="Boy"
+            src={skin ? skin.bring.left : "/avatars/boy.png"}
+            alt={skin ? "" : "Boy"}
+            draggable={false}
             className={`w-full h-full object-contain drop-shadow-xl
               ${hasSnapped ? "animate-heartBeat" : ""}
             `}
@@ -159,7 +183,11 @@ export default function BringTogether({
           {/* Floating hearts */}
           {!hasSnapped && (
             <div className="absolute -top-2 -left-2">
+              {skin ? (
+                <img src={skin.bring.float} alt="" className="w-7 h-7 animate-float" draggable={false} />
+              ) : (
               <div className="text-2xl animate-float">💕</div>
+              )}
             </div>
           )}
         </div>
@@ -186,8 +214,9 @@ export default function BringTogether({
           onPointerCancel={handlePointerUp}
         >
           <img
-            src="/avatars/girl.png"
-            alt="Girl"
+            src={skin ? skin.bring.right : "/avatars/girl.png"}
+            alt={skin ? "" : "Girl"}
+            draggable={false}
             className={`w-full h-full object-contain drop-shadow-xl
               ${hasSnapped ? "animate-heartBeat" : ""}
             `}
@@ -195,12 +224,16 @@ export default function BringTogether({
           {/* Floating hearts */}
           {!hasSnapped && (
             <div className="absolute -top-2 -right-2">
+              {skin ? (
+                <img src={skin.bring.float} alt="" className="w-7 h-7 animate-float" style={{ animationDelay: "0.5s" }} draggable={false} />
+              ) : (
               <div
                 className="text-2xl animate-float"
                 style={{ animationDelay: "0.5s" }}
               >
                 💕
               </div>
+              )}
             </div>
           )}
         </div>
@@ -208,7 +241,11 @@ export default function BringTogether({
         {/* Success Effect */}
         {hasSnapped && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+            {skin ? (
+              <img src={skin.bring.success} alt="" className="w-24 h-24 animate-ping" />
+            ) : (
             <div className="text-6xl animate-ping">💞</div>
+            )}
           </div>
         )}
       </div>
@@ -216,25 +253,41 @@ export default function BringTogether({
       {/* Distance Indicator */}
       {!hasSnapped && (
         <div className="mt-6 text-center">
-          <div className="w-48 h-2 bg-pink-200 rounded-full overflow-hidden mx-auto">
+          <div
+            className={`w-48 h-2 rounded-full overflow-hidden mx-auto ${skin ? "" : "bg-pink-200"}`}
+            style={skin ? { background: "rgba(255,255,255,0.18)" } : undefined}
+          >
             <div
-              className="h-full bg-pink-500 transition-all duration-200"
+              className={`h-full transition-all duration-200 ${skin ? "" : "bg-pink-500"}`}
               style={{
                 width: `${Math.max(0, 100 - distance)}%`,
+                ...(skin ? { background: skin.title } : null),
               }}
             />
           </div>
+          {skin ? (
+            <p className="text-sm mt-2" style={{ color: skin.muted }}>
+              {distance < 30 ? skin.bring.near : skin.bring.far}
+            </p>
+          ) : (
           <p className="text-sm text-slate-500 mt-2">
             {distance < 30 ? "Almost there! 💕" : "Keep going..."}
           </p>
+          )}
         </div>
       )}
 
       {hasSnapped && (
         <div className="mt-8 text-center animate-fadeIn">
+          {skin ? (
+            <p className="text-2xl font-semibold" style={{ color: skin.title }}>
+              {skin.bring.done}
+            </p>
+          ) : (
           <p className="text-2xl font-semibold text-pink-600">
             Together at last! ✨
           </p>
+          )}
         </div>
       )}
 
