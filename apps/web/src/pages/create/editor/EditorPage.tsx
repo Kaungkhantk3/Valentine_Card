@@ -1,7 +1,8 @@
 // [wp3] The card editor page (mobile-first; side panel on desktop).
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ExternalLink, Reply, RotateCcw } from "lucide-react";
+// import { ExternalLink, Reply, RotateCcw } from "lucide-react";
+import { ExternalLink, Pencil, Reply, RotateCcw } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { ThemeId } from "../../../themes";
 import { useEditor } from "./useEditor";
@@ -98,6 +99,68 @@ function ReplyUnavailable({
   );
 }
 
+// [owner] /create?edit=<slug> that can't be edited (no/invalid token,
+// deleted or missing card, network error)
+function EditUnavailable({
+  status,
+  slug,
+  message,
+  themeId,
+}: {
+  status: "noToken" | "unauthorized" | "notFound" | "gone" | "error";
+  slug: string;
+  message: string;
+  themeId: ThemeId;
+}) {
+  const btn =
+    "inline-flex min-h-11 items-center justify-center rounded-full px-6 font-extrabold transition active:scale-95 motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500";
+  const removed = status === "notFound" || status === "gone";
+  const title = removed
+    ? "This card can't be edited"
+    : status === "error"
+      ? "Couldn't load your card"
+      : "You can't edit this card here";
+  return (
+    <div className="flex min-h-[100dvh] items-center justify-center bg-[#FFF9FB] px-6">
+      <div
+        role="alert"
+        className="w-full max-w-sm rounded-3xl border border-white bg-white/80 p-8 text-center shadow-xl"
+      >
+        <div className="mb-4 text-5xl" aria-hidden>
+          {removed ? "💌" : status === "error" ? "📡" : "🔒"}
+        </div>
+        <h1 className="mb-2 text-2xl font-bold text-pink-600">{title}</h1>
+        <p className="mb-6 text-slate-600">{message}</p>
+        <div className="flex flex-col gap-2">
+          {status === "error" && (
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className={`${btn} border border-pink-200 bg-white text-pink-600`}
+            >
+              Try again
+            </button>
+          )}
+          {!removed && (
+            <Link
+              to={`/c/${encodeURIComponent(slug)}?view=1`}
+              className={`${btn} border border-pink-200 bg-white text-pink-600`}
+            >
+              View the card
+            </Link>
+          )}
+          <Link
+            to={`/create?theme=${themeId}`}
+            className={`${btn} bg-pink-500 text-white shadow-lg shadow-pink-200`}
+          >
+            Start a new card
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function EditorPage() {
   const api = useEditor();
   const { doc, selection, actions, copy } = api;
@@ -169,6 +232,19 @@ export default function EditorPage() {
 
   const skin = editorSkin(doc.themeId);
 
+  // [owner] edit of a card that can't be edited
+  const editState = api.edit;
+  if ("message" in editState) {
+    return (
+      <EditUnavailable
+        status={editState.status}
+        slug={editState.slug}
+        message={editState.message}
+        themeId={doc.themeId}
+      />
+    );
+  }
+
   // [wp4] reply to a card that can't be loaded
   if (api.reply.status === "notFound" || api.reply.status === "error") {
     return (
@@ -197,6 +273,20 @@ export default function EditorPage() {
         onPublish={api.handleCreate}
         publishing={publishing}
       />
+
+      {/* [owner] edit banner */}
+      {api.edit.status === "ready" && (
+        <div className="z-20 flex shrink-0 items-center justify-center gap-2 border-b border-pink-100 bg-pink-50/90 px-3 py-1.5 text-xs font-bold text-pink-700">
+          <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span className="truncate">Editing your published card</span>
+          <Link
+            to={`/c/${encodeURIComponent(api.edit.slug)}`}
+            className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full bg-white px-2.5 font-extrabold text-pink-600 shadow-sm hover:bg-pink-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500"
+          >
+            Cancel
+          </Link>
+        </div>
+      )}
 
       {/* [wp4] reply banner */}
       {api.reply.status === "ready" && (
@@ -246,7 +336,10 @@ export default function EditorPage() {
           ) : (
             <div className="flex h-full items-center justify-center text-sm font-bold text-pink-300">
               {/* Loading your draft… */}
-              {api.reply.status === "loading" ? "Loading the card…" : "Loading your draft…"}
+              {/* {api.reply.status === "loading" ? "Loading the card…" : "Loading your draft…"} */}
+              {api.reply.status === "loading" || api.edit.status === "loading"
+                ? "Loading the card…"
+                : "Loading your draft…"}
             </div>
           )}
 
@@ -356,6 +449,7 @@ export default function EditorPage() {
         state={api.publish}
         onRetry={api.handleCreate}
         onClose={api.dismissPublishError}
+        editing={api.edit.status !== "none"}
       />
     </div>
     </ThemeProvider>

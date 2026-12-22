@@ -81,8 +81,16 @@ export type BgCrop = {
 export type EditorBg = {
   /** id of the baked JPEG (draft blob key + upload cache key) */
   id: string;
-  file: File;
+  // file: File; // [owner] optional: an edited card's background stays remote
+  file?: File;
   previewUrl: string;
+  /**
+   * [owner] Editing a published card: its background is already on the
+   * server and is reused as is (never re-uploaded). The stored placement is
+   * written back unchanged.
+   */
+  remoteUrl?: string;
+  remotePlacement?: { x: number; y: number; scale: number };
   /** draft blob key of the original (decoded, <= 2160px) source image */
   srcId: string;
   crop: BgCrop;

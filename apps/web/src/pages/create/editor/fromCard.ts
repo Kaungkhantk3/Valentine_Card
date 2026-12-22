@@ -4,6 +4,7 @@
 // reply starts on the theme's first template.
 
 import {
+  customBackground,
   getPhotoForFrame,
   stickerSrc,
   type Card,
@@ -24,6 +25,7 @@ import {
   isRevealType,
   toEditorTextStyle,
   uid,
+  type EditorBg,
   type EditorDoc,
   type EditorPhoto,
 } from "./model";
@@ -37,9 +39,31 @@ function cardPhotos(card: Card): CardPhoto[] {
   return legacy ? [legacy] : [];
 }
 
-export function docFromCard(card: Card): EditorDoc {
+// export function docFromCard(card: Card): EditorDoc {
+/**
+ * [owner] `keepBackground`: editing the owner's own card keeps its custom
+ * background as a remote URL (a reply never copies it).
+ */
+export function docFromCard(
+  card: Card,
+  { keepBackground = false }: { keepBackground?: boolean } = {},
+): EditorDoc {
   const theme = themeForCard(card);
   const custom = card.templateId === CUSTOM_ID;
+  // [owner] the stored background (safe URL) when it is kept
+  const placed = keepBackground ? customBackground(card) : null;
+  const bg: EditorBg | null = placed
+    ? {
+        id: uid("bg"),
+        previewUrl: placed.src,
+        remoteUrl: placed.src,
+        remotePlacement: { x: placed.x, y: placed.y, scale: placed.scale },
+        srcId: "", // no local source: "Edit background" fetches the image
+        crop: { mode: "cover", zoom: 1, x: 0, y: 0 },
+        textColor:
+          typeof card.textColor === "string" ? card.textColor : theme.copy.defaultTextColor,
+      }
+    : null;
   // custom parents: keep their free-placement offsets for now, then
   // retemplate onto the theme's first template (resets photo placement)
   const templateId = custom
@@ -112,7 +136,8 @@ export function docFromCard(card: Card): EditorDoc {
       style: toEditorTextStyle(card.textStyle ?? theme.copy.defaultTextStyle),
       color: card.textColor ?? theme.copy.defaultTextColor,
       x: 0,
-      y: autoTextY(custom ? theme.defaultTemplateId : templateId),
+      // y: autoTextY(custom ? theme.defaultTemplateId : templateId),
+      y: autoTextY(custom && !bg ? theme.defaultTemplateId : templateId),
       scale: 1,
       rotate: 0,
       z: 0,
@@ -127,7 +152,9 @@ export function docFromCard(card: Card): EditorDoc {
     stickers,
     textLayers,
     revealType: isRevealType(card.revealType) ? card.revealType : undefined,
-    bg: null,
+    // bg: null,
+    bg, // [owner] null unless an edited card's background is kept
   };
-  return custom ? retemplate(doc, theme.defaultTemplateId) : doc;
+  // return custom ? retemplate(doc, theme.defaultTemplateId) : doc;
+  return custom && !bg ? retemplate(doc, theme.defaultTemplateId) : doc;
 }

@@ -22,8 +22,15 @@ let DRAFT_KEY = BASE_DRAFT_KEY;
 let DRAFT_ID_KEY = BASE_DRAFT_ID_KEY;
 
 /** [wp4] null = new card; a slug = the reply to that card. */
-export function setDraftScope(replyTo: string | null): void {
-  const sfx = replyTo ? `:reply:${replyTo}` : "";
+// export function setDraftScope(replyTo: string | null): void {
+//   const sfx = replyTo ? `:reply:${replyTo}` : "";
+/** [owner] `editSlug`: the owner editing that card (its own scope). */
+export function setDraftScope(replyTo: string | null, editSlug?: string | null): void {
+  const sfx = editSlug
+    ? `:edit:${editSlug}`
+    : replyTo
+      ? `:reply:${replyTo}`
+      : "";
   DRAFT_KEY = BASE_DRAFT_KEY + sfx;
   DRAFT_ID_KEY = BASE_DRAFT_ID_KEY + sfx;
 }
@@ -208,7 +215,11 @@ export async function loadDraft(): Promise<EditorDoc | null> {
   // [wp4] custom background: re-create its File / object URL
   let bg: EditorBg | null = null;
   const sb = d.doc.bg;
-  if (sb) {
+  // [owner] an edited card's background stays remote (no blob)
+  const remoteBg = sb && typeof sb.remoteUrl === "string" ? safeUrl(sb.remoteUrl) : undefined;
+  if (sb && remoteBg) {
+    bg = { ...sb, remoteUrl: remoteBg, previewUrl: remoteBg };
+  } else if (sb) {
     const rec = await getBlob(sb.id);
     if (rec?.blob) {
       const file = new File([rec.blob], "background.jpg", { type: "image/jpeg" });

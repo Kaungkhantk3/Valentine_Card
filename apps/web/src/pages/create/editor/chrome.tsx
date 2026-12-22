@@ -288,10 +288,13 @@ export function PublishDialog({
   state,
   onRetry,
   onClose,
+  editing = false,
 }: {
   state: PublishState;
   onRetry: () => void;
   onClose: () => void;
+  /** [owner] saving changes to a published card */
+  editing?: boolean;
 }) {
   if (state.phase === "idle") return null;
   const err = state.phase === "error";
@@ -346,7 +349,12 @@ export function PublishDialog({
             <div className="flex items-center gap-3">
               <Loader2 className="h-6 w-6 animate-spin text-pink-500 motion-reduce:animate-none" />
               <h2 id="publish-title" className="text-lg font-black text-slate-800">
-                {state.phase === "creating" ? "Creating your card…" : "Uploading photos…"}
+                {/* {state.phase === "creating" ? "Creating your card…" : "Uploading photos…"} */}
+                {state.phase === "creating"
+                  ? editing
+                    ? "Saving your changes…"
+                    : "Creating your card…"
+                  : "Uploading photos…"}
               </h2>
             </div>
             <p id="publish-desc" className="mt-2 text-sm font-semibold text-slate-500" aria-live="polite">

@@ -8,9 +8,19 @@ import EditorPage from "./editor/EditorPage";
 //   return <EditorPage />;
 // }
 // [wp4] a new editor instance (own draft scope) per reply target
+// export default function CreatePage() {
+//   const [params] = useSearchParams();
+//   return <EditorPage key={params.get("replyTo")?.trim() || "new"} />;
+// }
+// [owner] ...and per edited card (/create?edit=<slug>)
 export default function CreatePage() {
   const [params] = useSearchParams();
-  return <EditorPage key={params.get("replyTo")?.trim() || "new"} />;
+  const edit = params.get("edit")?.trim();
+  return (
+    <EditorPage
+      key={edit ? `edit:${edit}` : params.get("replyTo")?.trim() || "new"}
+    />
+  );
 }
 
 // [wp3] replaced:

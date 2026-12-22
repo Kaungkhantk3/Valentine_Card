@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+// import { useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 // import { Heart } from "lucide-react"; // [wp5]
 import { Loader2 } from "lucide-react";
 import { themeForCard } from "../themes";
@@ -7,7 +8,10 @@ import { ThemeProvider } from "../themes/ThemeProvider";
 // import { templates } from "./create/templates"; // [wp5] resolveCardTemplate
 import ExportPage from "./ExportPage";
 import ManageLink from "../components/ManageLink";
-import { buildManageUrl, getCardToken } from "../lib/cardToken";
+// import { buildManageUrl, getCardToken } from "../lib/cardToken";
+import { buildManageUrl, clearCardToken, getCardToken } from "../lib/cardToken";
+import OwnerActions from "../components/OwnerActions";
+import { OwnerError, getManagedCard, ownerErrorMessage } from "../lib/ownerApi";
 import {
   CardError,
   getCard,
@@ -19,7 +23,9 @@ import {
 import CardUnavailable from "../components/CardUnavailable";
 import CardViewPage from "./CardViewPage";
 
-type LoadStatus = "loading" | "notFound" | "ready" | "error";
+// type LoadStatus = "loading" | "notFound" | "ready" | "error";
+// [owner] + the owner's token was refused / the card was deleted
+type LoadStatus = "loading" | "notFound" | "ready" | "error" | "ownerDenied" | "deleted";
 import { downloadCardImage } from "../lib/renderCard";
 
 /* [shared] API/PREVIEW_W/fontClass now come from lib/card.ts
@@ -158,6 +164,20 @@ export default function CardPage() {
       ? loaded.status
       : "loading";
   const [exporting, setExporting] = useState(false);
+  // [owner] the owner deleted the card on this page
+  const [deletedHere, setDeletedHere] = useState(false);
+  // [owner] back from the editor after saving (/create?edit=…)
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [justSaved] = useState(
+    () => !!(location.state as { saved?: boolean } | null)?.saved,
+  );
+  useEffect(() => {
+    // drop the flag so a reload doesn't show the notice again
+    if ((location.state as { saved?: boolean } | null)?.saved) {
+      navigate(location.pathname + location.search, { replace: true, state: null });
+    }
+  }, [location, navigate]);
 
   // [wp5] theme templates (xmas-*, ny-*) and "custom" backgrounds
   // const tpl = useMemo(() => {
@@ -197,10 +217,19 @@ export default function CardPage() {
   // const templateSrc = tpl.backgroundSrc; // [render] background drawn by lib/renderCard
 
   // Manage link only for the creator (token stored on this device).
-  const manageUrl = useMemo(() => {
-    const token = getCardToken(slug);
-    return slug && token ? buildManageUrl(slug, token) : null;
-  }, [slug]);
+  // const manageUrl = useMemo(() => {
+  //   const token = getCardToken(slug);
+  //   return slug && token ? buildManageUrl(slug, token) : null;
+  // }, [slug]);
+  // [owner] the token is also needed for the manage/edit/delete calls
+  const token = useMemo(() => getCardToken(slug), [slug]);
+  const manageUrl = useMemo(
+    () => (slug && token ? buildManageUrl(slug, token) : null),
+    [slug, token],
+  );
+  // [owner] owner page: fresh data from GET /cards/:slug/manage (the public
+  // GET may be cached for up to 60s after an edit)
+  const wantsOwner = !!token && searchParams.get("view") !== "1";
 
   // [shared] replaced by getCard() from lib/card.ts (typed errors + abort on unmount)
   // useEffect(() => {
@@ -241,6 +270,28 @@ export default function CardPage() {
     if (!slug) return;
     const key = `${slug}#${reloadKey}`;
     const ac = new AbortController();
+    // [owner] the owner's copy comes from the manage endpoint
+    if (wantsOwner && token) {
+      getManagedCard(slug, token, { signal: ac.signal })
+        .then((c) => {
+          setCard(c);
+          setLoaded({ key, status: "ready" });
+        })
+        .catch((e: unknown) => {
+          if (isAbortError(e)) return;
+          const kind = e instanceof OwnerError ? e.kind : "server";
+          setLoaded({
+            key,
+            status:
+              kind === "unauthorized"
+                ? "ownerDenied"
+                : kind === "gone" || kind === "notFound"
+                  ? "deleted"
+                  : "error",
+          });
+        });
+      return () => ac.abort();
+    }
     getCard(slug, { signal: ac.signal })
       .then((c) => {
         setCard(c);
@@ -258,7 +309,8 @@ export default function CardPage() {
         });
       });
     return () => ac.abort();
-  }, [slug, reloadKey]);
+  // }, [slug, reloadKey]);
+  }, [slug, reloadKey, wantsOwner, token]);
 
   // [render] replaced by renderCardToCanvas() in lib/renderCard.ts: the old
   // export multiplied sticker x/y by the preview factor (stickers are stored
@@ -567,6 +619,18 @@ export default function CardPage() {
     );
   }
 
+  // [owner] deleted here, or the owner's card is gone / the token refused
+  if (deletedHere || status === "deleted" || status === "ownerDenied") {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-pink-100 via-pink-50 to-purple-100">
+        <OwnerNotice
+          kind={deletedHere ? "deletedHere" : status === "deleted" ? "deleted" : "denied"}
+          slug={slug ?? ""}
+        />
+      </div>
+    );
+  }
+
   if (status !== "ready" || !card) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-pink-100 via-pink-50 to-purple-100">
@@ -603,9 +667,90 @@ export default function CardPage() {
           onExport={exportStory}
           exporting={exporting}
         >
+          {/* {manageUrl && <ManageLink url={manageUrl} />} */}
+          {justSaved && (
+            <p
+              role="status"
+              className="mb-3 rounded-2xl bg-white/85 border border-white px-4 py-3 text-sm font-semibold text-slate-700 shadow-sm"
+              data-testid="saved-notice"
+            >
+              Changes saved. People who already opened the link may need up
+              to a minute to see them.
+            </p>
+          )}
+          {slug && token && (
+            <div className="mb-3">
+              <OwnerActions
+                slug={slug}
+                token={token}
+                theme={theme}
+                onDeleted={() => {
+                  clearCardToken(slug);
+                  setDeletedHere(true);
+                }}
+                onUnauthorized={() =>
+                  setLoaded({ key: requestKey, status: "ownerDenied" })
+                }
+              />
+            </div>
+          )}
           {manageUrl && <ManageLink url={manageUrl} />}
         </ExportPage>
       )}
     </ThemeProvider>
+  );
+}
+
+// [owner] Friendly screens for the owner: card deleted (here or earlier),
+// or this device's edit token no longer works for the card.
+function OwnerNotice({
+  kind,
+  slug,
+}: {
+  kind: "deletedHere" | "deleted" | "denied";
+  slug: string;
+}) {
+  const btn =
+    "inline-flex min-h-11 items-center justify-center rounded-full px-6 font-bold transition hover:scale-105 motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500";
+  const title =
+    kind === "deletedHere"
+      ? "Your card was deleted"
+      : kind === "deleted"
+        ? "This card has been deleted"
+        : "You can't manage this card here";
+  const text =
+    kind === "deletedHere"
+      ? "The link no longer opens it, and it was removed from this device."
+      : kind === "deleted"
+        ? "It can't be opened, edited or shared anymore."
+        : ownerErrorMessage("unauthorized");
+  return (
+    <div
+      role={kind === "deletedHere" ? "status" : "alert"}
+      className="relative z-10 max-w-sm mx-6 rounded-3xl bg-white/80 border border-white shadow-xl p-8 text-center animate-fadeIn"
+      data-testid="owner-notice"
+    >
+      <div className="text-5xl mb-4" aria-hidden="true">
+        {kind === "denied" ? "🔒" : kind === "deletedHere" ? "🗑️" : "💌"}
+      </div>
+      <h1 className="text-2xl font-bold text-pink-600 mb-2">{title}</h1>
+      <p className="text-slate-600 mb-6">{text}</p>
+      <div className="flex flex-col gap-2">
+        {kind === "denied" && (
+          <Link
+            to={`/c/${encodeURIComponent(slug)}?view=1`}
+            className={`${btn} border border-pink-200 bg-white text-pink-600`}
+          >
+            View the card
+          </Link>
+        )}
+        <Link
+          to="/create"
+          className={`${btn} bg-gradient-to-r from-pink-500 to-pink-600 text-white shadow-lg`}
+        >
+          Make a new card 💌
+        </Link>
+      </div>
+    </div>
   );
 }

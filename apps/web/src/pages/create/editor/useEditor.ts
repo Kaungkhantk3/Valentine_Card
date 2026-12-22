@@ -46,7 +46,14 @@ import {
   type BakedBg,
   type BgSource,
 } from "./background/bake";
-import { setCardToken } from "../../../lib/cardToken";
+// import { setCardToken } from "../../../lib/cardToken";
+import { getCardToken, setCardToken } from "../../../lib/cardToken";
+import {
+  OwnerError,
+  getManagedCard,
+  ownerErrorMessage,
+  updateCard,
+} from "../../../lib/ownerApi";
 import { CardError, getCard, isAbortError } from "../../../lib/card";
 import { docFromCard } from "./fromCard";
 
@@ -73,17 +80,41 @@ export type ReplyState =
   | { status: "loading" | "ready"; slug: string }
   | { status: "notFound" | "error"; slug: string };
 
+/** [owner] /create?edit=<slug>: the owner editing a published card. */
+export type EditState =
+  | { status: "none" }
+  | { status: "loading" | "ready"; slug: string }
+  | {
+      status: "noToken" | "unauthorized" | "notFound" | "gone" | "error";
+      slug: string;
+      message: string;
+    };
+
+const SLUG_RE = /^[A-Za-z0-9_-]{1,32}$/;
+
 export function useEditor() {
   // const copy = getEditorCopy();
   const nav = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   // [wp4] /create?replyTo=<slug>: reply to a card (own draft scope). Read
   // once; CreatePage remounts the editor when it changes.
+  // const [replyTo] = useState<string | null>(() => {
+  //   const r = searchParams.get("replyTo")?.trim() || null;
+  //   setDraftScope(r);
+  //   return r;
+  // });
+  // [owner] /create?edit=<slug> wins over replyTo (an edit keeps its parent)
+  const [editSlug] = useState<string | null>(
+    () => searchParams.get("edit")?.trim() || null,
+  );
   const [replyTo] = useState<string | null>(() => {
-    const r = searchParams.get("replyTo")?.trim() || null;
-    setDraftScope(r);
+    const r = editSlug ? null : searchParams.get("replyTo")?.trim() || null;
+    setDraftScope(r, editSlug);
     return r;
   });
+  const [edit, setEdit] = useState<EditState>(() =>
+    editSlug ? { status: "loading", slug: editSlug } : { status: "none" },
+  );
   const [reply, setReply] = useState<ReplyState>(() =>
     replyTo ? { status: "loading", slug: replyTo } : { status: "none" },
   );
@@ -99,11 +130,17 @@ export function useEditor() {
   );
   const actions = useEditorActions(store);
   const { doc, past, future, selection } = store.state;
-  const copy = useMemo(() => getEditorCopy(doc.themeId), [doc.themeId]);
+  // const copy = useMemo(() => getEditorCopy(doc.themeId), [doc.themeId]);
+  const copy = useMemo(() => {
+    const c = getEditorCopy(doc.themeId);
+    // [owner] editing saves over the published card
+    return editSlug ? { ...c, editorTitle: "Edit card", publish: "Save" } : c;
+  }, [doc.themeId, editSlug]);
   const theme = getTheme(doc.themeId);
 
   // const [ready, setReady] = useState(() => !hasDraft());
-  const [ready, setReady] = useState(() => !hasDraft() && !replyTo);
+  // const [ready, setReady] = useState(() => !hasDraft() && !replyTo);
+  const [ready, setReady] = useState(() => !hasDraft() && !replyTo && !editSlug);
   const [restored, setRestored] = useState(false);
   const [error, setError] = useState("");
   const [busyPhotos, setBusyPhotos] = useState(0);
@@ -148,6 +185,38 @@ export function useEditor() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      // [owner] edit: check the token and the card first (also when a draft
+      // exists, so a deleted card or a lost token is reported up front)
+      let editCard: Awaited<ReturnType<typeof getManagedCard>> | null = null;
+      if (editSlug) {
+        const token = getCardToken(editSlug);
+        const fail = (status: Exclude<EditState["status"], "none" | "loading" | "ready">, message: string) => {
+          setEdit({ status, slug: editSlug, message });
+          setReady(true);
+        };
+        if (!SLUG_RE.test(editSlug)) {
+          fail("notFound", ownerErrorMessage("notFound"));
+          return;
+        }
+        if (!token) {
+          fail("noToken", ownerErrorMessage("unauthorized"));
+          return;
+        }
+        try {
+          editCard = await getManagedCard(editSlug, token);
+        } catch (e) {
+          if (cancelled || isAbortError(e)) return;
+          const kind = e instanceof OwnerError ? e.kind : "server";
+          fail(
+            kind === "unauthorized" || kind === "notFound" || kind === "gone"
+              ? kind
+              : "error",
+            e instanceof Error && e.message ? e.message : ownerErrorMessage("server"),
+          );
+          return;
+        }
+        if (cancelled) return;
+      }
       const d = hasDraft() ? await loadDraft() : null;
       if (cancelled) {
         Object.values(d?.photos ?? {}).forEach((p) =>
@@ -179,19 +248,33 @@ export function useEditor() {
         setReady(true);
         return;
       }
+      // [owner] edit without a draft yet: hydrate from the card (the custom
+      // background and photos stay remote)
+      if (!d && editSlug && editCard) {
+        const doc = docFromCard(editCard, { keepBackground: true });
+        store.load(doc);
+        initialDoc.current = doc;
+        setEdit({ status: "ready", slug: editSlug });
+        void gcBlobs(null);
+        setReady(true);
+        return;
+      }
+      if (editSlug) setEdit({ status: "ready", slug: editSlug });
       if (replyTo) setReply({ status: "ready", slug: replyTo });
       if (d) {
         // Object.values(d.photos).forEach((p) => trackUrl(p.previewUrl));
         Object.values(d.photos).forEach((p) => {
           if (!p.remoteUrl) trackUrl(p.previewUrl); // [wp4] remote: not ours
         });
-        if (d.bg) trackUrl(d.bg.previewUrl); // [wp4]
+        // if (d.bg) trackUrl(d.bg.previewUrl); // [wp4]
+        if (d.bg && !d.bg.remoteUrl) trackUrl(d.bg.previewUrl); // [owner] remote: not ours
         store.load(d);
         initialDoc.current = d;
         setRestored(true);
         // [wp4] an explicit ?theme=… that differs from the draft switches it
         // (one undo step back to the draft's theme)
-        if (urlTheme && !replyTo && urlTheme !== d.themeId) actions.setTheme(urlTheme);
+        // if (urlTheme && !replyTo && urlTheme !== d.themeId) actions.setTheme(urlTheme);
+        if (urlTheme && !replyTo && !editSlug && urlTheme !== d.themeId) actions.setTheme(urlTheme);
       }
       void gcBlobs(d);
       setReady(true);
@@ -261,11 +344,33 @@ export function useEditor() {
     };
   }, []);
 
+  const loadDoc = store.load; // stable
+  // const startOver = useCallback(() => {
+  //   actions.reset(copy.defaultMessage);
+  //   void clearDraft();
+  //   setRestored(false);
+  // }, [actions, copy.defaultMessage]);
   const startOver = useCallback(() => {
+    setRestored(false);
+    // [owner] editing: start over = discard the draft, back to the saved card
+    if (editSlug) {
+      const token = getCardToken(editSlug);
+      void clearDraft();
+      if (!token) return;
+      getManagedCard(editSlug, token)
+        .then((card) => {
+          const doc = docFromCard(card, { keepBackground: true });
+          loadDoc(doc);
+          initialDoc.current = doc;
+        })
+        .catch((e) =>
+          setError(e instanceof Error && e.message ? e.message : ownerErrorMessage("server")),
+        );
+      return;
+    }
     actions.reset(copy.defaultMessage);
     void clearDraft();
-    setRestored(false);
-  }, [actions, copy.defaultMessage]);
+  }, [actions, copy.defaultMessage, editSlug, loadDoc]);
 
   // ----- photos ------------------------------------------------------------
   const addFiles = useCallback(
@@ -354,12 +459,31 @@ export function useEditor() {
     setError("");
     setBgBusy(true);
     try {
-      const blob =
-        bgSources.current.get(bg.srcId) ?? (await loadBgSource(bg.srcId));
+      // const blob =
+      //   bgSources.current.get(bg.srcId) ?? (await loadBgSource(bg.srcId));
+      let blob: Blob | null | undefined = bg.srcId
+        ? bgSources.current.get(bg.srcId) ?? (await loadBgSource(bg.srcId))
+        : null;
+      // [owner] an edited card's background: re-crop the published image
+      if (!blob && bg.remoteUrl) {
+        try {
+          const res = await fetch(bg.remoteUrl, { mode: "cors" });
+          blob = res.ok ? await res.blob() : null;
+        } catch {
+          blob = null;
+        }
+      }
       if (!blob) throw new Error("The original image is no longer available. Please upload it again.");
-      bgSources.current.set(bg.srcId, blob);
+      // bgSources.current.set(bg.srcId, blob);
+      if (bg.srcId) bgSources.current.set(bg.srcId, blob);
       const source = await decodeBackground(blob);
-      setCropper({ source, srcId: bg.srcId, initial: bg.crop });
+      // setCropper({ source, srcId: bg.srcId, initial: bg.crop });
+      // [owner] a remote background has no stored source: crop it as new
+      setCropper(
+        bg.srcId
+          ? { source, srcId: bg.srcId, initial: bg.crop }
+          : { source, srcId: null },
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't open that image.");
     } finally {
@@ -406,14 +530,19 @@ export function useEditor() {
     const total = photos.length + (bg ? 1 : 0);
     let done =
       photos.filter(([, p]) => uploaded.current.has(p.id) || !!p.remoteUrl)
-        .length + (bg && uploaded.current.has(bg.id) ? 1 : 0);
+        // .length + (bg && uploaded.current.has(bg.id) ? 1 : 0);
+        .length + (bg && (uploaded.current.has(bg.id) || bg.remoteUrl) ? 1 : 0);
     setPublish({ phase: "uploading", done, total });
     try {
       // [wp4] background first (largest); a retry reuses the uploaded URL
       let bgUrl: string | undefined;
       if (bg) {
-        bgUrl = uploaded.current.get(bg.id);
+        // bgUrl = uploaded.current.get(bg.id);
+        // [owner] an edited card's background is already on the server
+        bgUrl = bg.remoteUrl ?? uploaded.current.get(bg.id);
         if (!bgUrl) {
+          // bgUrl = await uploadBackground(bg.file);
+          if (!bg.file) throw new Error("The background is missing. Please add it again.");
           bgUrl = await uploadBackground(bg.file);
           uploaded.current.set(bg.id, bgUrl);
           done += 1;
@@ -466,6 +595,33 @@ export function useEditor() {
       //   d.templateId, message, textColor, textStyle,
       //   photoBody, stickerBody, textBody, d.revealType,
       // );
+      // [owner] edit: replace the card's content (PUT); the API keeps the
+      // parent link, so parentSlug is not sent
+      if (editSlug) {
+        const token = getCardToken(editSlug);
+        if (!token) throw new OwnerError("unauthorized", ownerErrorMessage("unauthorized"));
+        const place = bg?.remotePlacement ?? { x: 0, y: 0, scale: 1 };
+        await updateCard(editSlug, token, {
+          themeId: d.themeId,
+          templateId: d.templateId,
+          message,
+          textColor,
+          textStyle,
+          photos: photoBody,
+          stickers: stickerBody,
+          textLayers: textBody,
+          revealType: d.revealType,
+          ...(bg && bgUrl
+            ? { bgUrl, bgX: place.x, bgY: place.y, bgScale: place.scale }
+            : {}),
+        });
+        await clearDraft();
+        dirty.current = false;
+        initialDoc.current = live.current.doc;
+        setPublish({ phase: "idle" });
+        nav(`/c/${encodeURIComponent(editSlug)}`, { state: { saved: true } });
+        return;
+      }
       const data = await createCard({
         themeId: d.themeId,
         templateId: d.templateId,
@@ -495,7 +651,8 @@ export function useEditor() {
             : "Something went wrong. Please try again.",
       });
     }
-  }, [nav, replyTo]);
+  // }, [nav, replyTo]);
+  }, [nav, replyTo, editSlug]);
 
   const dismissPublishError = useCallback(
     () => setPublish({ phase: "idle" }),
@@ -529,6 +686,7 @@ export function useEditor() {
       applyBackground,
       closeCropper,
       reply,
+      edit, // [owner]
     }),
     [
       copy,
@@ -554,6 +712,7 @@ export function useEditor() {
       applyBackground,
       closeCropper,
       reply,
+      edit,
     ],
   );
 }
