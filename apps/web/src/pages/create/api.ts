@@ -1,13 +1,23 @@
 import { API } from "./constants";
 import type { TextStyle } from "./types";
 
+/**
+ * [e2e] The API's `error` is a string, except for 400 validation errors where
+ * it is the flattened zod object; `new Error(obj)` showed "[object Object]".
+ */
+function apiErrorMessage(json: unknown, fallback: string): string {
+  const err = (json as { error?: unknown } | null)?.error;
+  return typeof err === "string" && err ? err : fallback;
+}
+
 export async function uploadOne(file: File): Promise<string> {
   const form = new FormData();
   form.append("file", file);
 
   const upRes = await fetch(`${API}/upload`, { method: "POST", body: form });
   const upJson = await upRes.json();
-  if (!upRes.ok) throw new Error(upJson?.error ?? "Upload failed");
+  // if (!upRes.ok) throw new Error(upJson?.error ?? "Upload failed"); // [e2e] error may be an object
+  if (!upRes.ok) throw new Error(apiErrorMessage(upJson, "Upload failed"));
 
   return upJson.url as string;
 }
@@ -99,7 +109,14 @@ export async function createCard(
   });
 
   const data = await res.json();
-  if (!res.ok) throw new Error(data?.error ?? "Create failed");
+  // if (!res.ok) throw new Error(data?.error ?? "Create failed"); // [e2e] error may be an object
+  if (!res.ok) {
+    throw new Error(
+      res.status === 400
+        ? apiErrorMessage(data, "Some of the card's content was rejected. Please check it and try again.")
+        : apiErrorMessage(data, "Create failed"),
+    );
+  }
 
   return data;
 }
