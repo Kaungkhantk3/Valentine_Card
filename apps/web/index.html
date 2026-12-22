@@ -19,6 +19,10 @@
       property="og:description"
       content="Make a personalised Valentine, Christmas or New Year card with your photos, stickers and a secret reveal."
     />
+    <!-- [wp5] Relative on purpose: this static page has no fixed origin, and
+         most crawlers ignore relative og:image. Card links are shared as
+         ${VITE_API_URL}/s/:slug, whose API-rendered HTML carries absolute,
+         per-theme og:image URLs; this tag only matters for the bare site. -->
     <meta property="og:image" content="/og/valentine.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <!-- [themes] fonts are self-hosted via @fontsource (see src/index.css)
