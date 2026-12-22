@@ -9,9 +9,23 @@
 //   - free photos:     x,y rendered at x * F px   -> card px = x * F (renderer quirk, kept)
 // where F = 1080 / 320 = 3.375.
 
-import { PREVIEW_FACTOR, PREVIEW_W } from "../../../lib/card";
-import { templates, type Template } from "../templates";
-import type { PhotoState, StickerLayer, TextLayer } from "../types";
+import {
+  CUSTOM_TEMPLATE_ID,
+  PREVIEW_FACTOR,
+  PREVIEW_W,
+  getTemplate,
+} from "../../../lib/card";
+// [wp4] templates now come from the theme registry (see getTpl)
+// import { templates, type Template } from "../templates";
+import type { Template } from "../templates";
+import {
+  DEFAULT_THEME_ID,
+  findTemplate,
+  getTheme,
+  type ThemeId,
+  type ThemeTemplate,
+} from "../../../themes";
+import type { PhotoState, StickerLayer, TextLayer, TextStyle } from "../types";
 import type { RevealType } from "../../reveal/types";
 import { MAX_PHOTOS } from "../constants";
 
@@ -35,17 +49,91 @@ export function isRevealType(v: unknown): v is RevealType {
   return typeof v === "string" && (REVEAL_TYPES as string[]).includes(v);
 }
 
-/** A photo in the editor: the persisted PhotoState plus a stable id. */
-export type EditorPhoto = PhotoState & { id: string };
+// [wp4] replaced: photos may now be remote (reply flow: the parent card's
+// already-uploaded photos are reused, never re-uploaded)
+// export type EditorPhoto = PhotoState & { id: string };
+/**
+ * A photo in the editor. Local photos carry their (downscaled) `file`;
+ * remote photos (copied from a card being replied to) carry `remoteUrl`
+ * instead, and `previewUrl` is that same URL.
+ */
+export type EditorPhoto = Omit<PhotoState, "file"> & {
+  id: string;
+  file?: File;
+  remoteUrl?: string;
+};
+
+/** [wp4] Placement of the user's image inside the 9:16 crop window. */
+export type BgCrop = {
+  /** "cover": fills the card; "fit": whole image over a blurred copy */
+  mode: "cover" | "fit";
+  /** >= 1, relative to the mode's base scale */
+  zoom: number;
+  /** offset of the image centre from the card centre, 1080x1920 units */
+  x: number;
+  y: number;
+};
+
+/**
+ * [wp4] A user-uploaded background (templateId "custom"): the baked
+ * 1080x1920 JPEG plus the original source (kept to re-crop).
+ */
+export type EditorBg = {
+  /** id of the baked JPEG (draft blob key + upload cache key) */
+  id: string;
+  file: File;
+  previewUrl: string;
+  /** draft blob key of the original (decoded, <= 2160px) source image */
+  srcId: string;
+  crop: BgCrop;
+  /** text colour that reads on the bottom third (sampled when baking) */
+  textColor: string;
+};
 
 export type EditorDoc = {
+  // [wp4] seasonal theme of the card
+  themeId: ThemeId;
   templateId: string;
   photos: Record<number, EditorPhoto>;
   stickers: StickerLayer[];
   textLayers: TextLayer[];
   revealType?: RevealType;
-  // TODO[wp4/wp5]: themeId + custom background (bgUrl/bgX/bgY/bgScale) go here.
+  // [wp4] custom background, used when templateId === "custom" (kept, but
+  // unused, while another template is picked so switching back restores it)
+  bg?: EditorBg | null;
 };
+
+export const CUSTOM_ID = CUSTOM_TEMPLATE_ID;
+
+/** [wp4] True when the card uses the user's own background. */
+export function isCustomBg(doc: Pick<EditorDoc, "templateId" | "bg">): boolean {
+  return doc.templateId === CUSTOM_ID && !!doc.bg;
+}
+
+/** [wp4] Background image src for the stage. */
+export function backgroundSrc(doc: EditorDoc): string {
+  if (doc.templateId === CUSTOM_ID) return doc.bg?.previewUrl ?? "";
+  return getTpl(doc.templateId).backgroundSrc;
+}
+
+/** [wp4] Card text styles the editor offers ("cursive" renders like "elegant"). */
+export function toEditorTextStyle(s: string | null | undefined): TextStyle {
+  if (s === "cursive") return "elegant";
+  return s === "handwritten" || s === "classic" || s === "elegant"
+    ? s
+    : "modern";
+}
+
+/**
+ * [wp4] Default y (1080 units, from the card centre) of the main message on
+ * a template: the centre of its clear text area, the bottom third for custom
+ * backgrounds, else the centre (valentine templates: unchanged, 0).
+ */
+export function autoTextY(templateId: string): number {
+  if (templateId === CUSTOM_ID) return 640; // centre of the bottom third
+  const ta = (findTemplate(templateId) as ThemeTemplate | undefined)?.textArea;
+  return ta ? Math.round(ta.y + ta.h / 2 - 960) : 0;
+}
 
 export type Xform = { x: number; y: number; scale: number; rotate: number };
 
@@ -67,8 +155,20 @@ export function uid(prefix: string): string {
     .slice(2, 8)}`;
 }
 
+// [wp4] replaced: theme templates (xmas-*, ny-*) + "custom" (free placement)
+// export function getTpl(templateId: string): Template {
+//   return templates[templateId] ?? templates.t1;
+// }
+const CUSTOM_TPL: Template = {
+  id: CUSTOM_TEMPLATE_ID,
+  name: "Your background",
+  backgroundSrc: "",
+  frames: [],
+};
+
 export function getTpl(templateId: string): Template {
-  return templates[templateId] ?? templates.t1;
+  if (templateId === CUSTOM_TEMPLATE_ID) return CUSTOM_TPL;
+  return findTemplate(templateId) ?? getTemplate(templateId);
 }
 
 export function isFreePlacement(tpl: Template): boolean {
@@ -95,20 +195,32 @@ export function hiddenPhotoCount(doc: EditorDoc): number {
   return Object.keys(doc.photos).length - visiblePhotoEntries(doc).length;
 }
 
-export function createInitialDoc(defaultMessage: string): EditorDoc {
-  const first = Object.values(templates)[0];
+// [wp4] the starting card now depends on the theme (valentine: unchanged —
+// t1, "modern", #FF3B8E, centred)
+export function createInitialDoc(
+  defaultMessage: string,
+  themeId: ThemeId = DEFAULT_THEME_ID,
+): EditorDoc {
+  // const first = Object.values(templates)[0];
+  const theme = getTheme(themeId);
+  const templateId = theme.defaultTemplateId;
   return {
-    templateId: first?.id ?? "t1",
+    themeId: theme.id,
+    // templateId: first?.id ?? "t1",
+    templateId,
     photos: {},
     stickers: [],
     textLayers: [
       {
         id: MAIN_TEXT_ID,
         content: defaultMessage,
-        style: "modern",
-        color: "#FF3B8E",
+        // style: "modern",
+        // color: "#FF3B8E",
+        style: toEditorTextStyle(theme.copy.defaultTextStyle),
+        color: theme.copy.defaultTextColor,
         x: 0,
-        y: 0,
+        // y: 0,
+        y: autoTextY(templateId),
         scale: 1,
         rotate: 0,
         z: 0,
@@ -120,7 +232,7 @@ export function createInitialDoc(defaultMessage: string): EditorDoc {
 
 /** True when the doc is the untouched starting card (nothing worth saving). */
 export function isPristine(doc: EditorDoc, defaultMessage: string): boolean {
-  const init = createInitialDoc(defaultMessage);
+  const init = createInitialDoc(defaultMessage, doc.themeId);
   return (
     JSON.stringify({ ...doc, photos: Object.keys(doc.photos) }) ===
     JSON.stringify({ ...init, photos: [] })

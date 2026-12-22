@@ -12,29 +12,68 @@ export async function uploadOne(file: File): Promise<string> {
   return upJson.url as string;
 }
 
+// [wp4] createCard takes an options object (themeId, custom background,
+// parentSlug); the original positional call still works.
+export type CreateCardInput = {
+  templateId: string;
+  message: string;
+  textColor: string;
+  textStyle: TextStyle;
+  photos: unknown[];
+  stickers: unknown[];
+  textLayers: unknown[];
+  revealType?: string;
+  themeId?: string;
+  /** only with templateId "custom" (a URL returned by uploadBackground) */
+  bgUrl?: string;
+  bgX?: number;
+  bgY?: number;
+  bgScale?: number;
+  /** slug of the card this one replies to */
+  parentSlug?: string;
+};
+
+export async function createCard(
+  input: CreateCardInput,
+): Promise<{ slug: string; editToken?: string }>;
 export async function createCard(
   templateId: string,
   message: string,
   textColor: string,
   textStyle: TextStyle,
-  photos: any[],
-  stickers: any[],
-  textLayers: any[],
+  photos: unknown[],
+  stickers: unknown[],
+  textLayers: unknown[],
+  revealType?: string,
+): Promise<{ slug: string; editToken?: string }>;
+export async function createCard(
+  first: string | CreateCardInput,
+  message?: string,
+  textColor?: string,
+  textStyle?: TextStyle,
+  photos?: unknown[],
+  stickers?: unknown[],
+  textLayers?: unknown[],
   revealType?: string,
 ): Promise<{ slug: string; editToken?: string }> {
+  const body: CreateCardInput =
+    typeof first === "object"
+      ? first
+      : {
+          templateId: first,
+          message: message ?? "",
+          textColor: textColor ?? "#FF3B8E",
+          textStyle: textStyle ?? "modern",
+          photos: photos ?? [],
+          stickers: stickers ?? [],
+          textLayers: textLayers ?? [],
+          revealType,
+        };
   const res = await fetch(`${API}/cards`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      templateId,
-      message,
-      textColor,
-      textStyle,
-      photos,
-      stickers,
-      textLayers,
-      revealType,
-    }),
+    // undefined fields are dropped by JSON.stringify
+    body: JSON.stringify(body),
   });
 
   const data = await res.json();
@@ -42,3 +81,36 @@ export async function createCard(
 
   return data;
 }
+
+/* [wp4] replaced by the overloads above:
+// export async function createCard(
+//   templateId: string,
+//   message: string,
+//   textColor: string,
+//   textStyle: TextStyle,
+//   photos: any[],
+//   stickers: any[],
+//   textLayers: any[],
+//   revealType?: string,
+// ): Promise<{ slug: string; editToken?: string }> {
+//   const res = await fetch(`${API}/cards`, {
+//     method: "POST",
+//     headers: { "Content-Type": "application/json" },
+//     body: JSON.stringify({
+//       templateId,
+//       message,
+//       textColor,
+//       textStyle,
+//       photos,
+//       stickers,
+//       textLayers,
+//       revealType,
+//     }),
+//   });
+//
+//   const data = await res.json();
+//   if (!res.ok) throw new Error(data?.error ?? "Create failed");
+//
+//   return data;
+// }
+*/

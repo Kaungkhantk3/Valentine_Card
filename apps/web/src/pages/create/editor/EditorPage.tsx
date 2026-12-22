@@ -19,6 +19,9 @@ import {
   StickersPanel,
   TextPanel,
 } from "./panels";
+import { ThemeProvider } from "../../../themes/ThemeProvider";
+import { ParticleLayer } from "../../../themes/ParticleLayer";
+import { editorSkin } from "./editorTheme";
 import { MAIN_TEXT_ID, layerKey, parseKey, type LayerKind } from "./model";
 
 const KIND_TAB: Record<LayerKind, TabId> = {
@@ -113,8 +116,16 @@ export default function EditorPage() {
   const publishing =
     api.publish.phase === "uploading" || api.publish.phase === "creating";
 
+  const skin = editorSkin(doc.themeId);
+
   return (
-    <div className="flex h-[100dvh] flex-col overflow-hidden bg-[#FFF9FB] text-slate-800">
+    // [wp4] theme context + seasonal tint (valentine: unchanged colours)
+    <ThemeProvider theme={api.theme} style={skin.vars}>
+    {/* <div className="flex h-[100dvh] flex-col overflow-hidden bg-[#FFF9FB] text-slate-800"> */}
+    <div
+      className="flex h-[100dvh] flex-col overflow-hidden text-slate-800"
+      style={{ background: skin.page }}
+    >
       <style>{KEYFRAMES}</style>
       <TopBar
         copy={copy}
@@ -127,7 +138,22 @@ export default function EditorPage() {
       />
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <main className="relative min-h-0 flex-1 bg-[radial-gradient(ellipse_at_center,rgba(251,207,232,0.55),transparent_70%)] p-3 sm:p-4 lg:p-8">
+        {/* <main className="relative min-h-0 flex-1 bg-[radial-gradient(ellipse_at_center,rgba(251,207,232,0.55),transparent_70%)] p-3 sm:p-4 lg:p-8"> */}
+        <main
+          className="relative min-h-0 flex-1 p-3 sm:p-4 lg:p-8"
+          style={{
+            background: `radial-gradient(ellipse at center, ${skin.glow}, transparent 70%)`,
+          }}
+        >
+          {/* [wp4] subtle seasonal particles behind the card (none in reduced motion) */}
+          {doc.themeId !== "valentine" && (
+            <ParticleLayer
+              count={12}
+              seed={11}
+              colors={skin.particles}
+              className="pointer-events-none absolute inset-0 overflow-hidden opacity-60"
+            />
+          )}
           {api.ready ? (
             <Stage
               doc={doc}
@@ -227,5 +253,6 @@ export default function EditorPage() {
         onClose={api.dismissPublishError}
       />
     </div>
+    </ThemeProvider>
   );
 }

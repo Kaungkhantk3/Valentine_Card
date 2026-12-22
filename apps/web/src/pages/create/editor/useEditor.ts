@@ -26,6 +26,7 @@ import {
   savePhotoBlob,
 } from "./draft";
 import { getEditorCopy } from "./copy";
+import { ensureThemeFonts, getTheme, type ThemeId } from "../../../themes";
 import { createCard, uploadOne } from "../api";
 import { setCardToken } from "../../../lib/cardToken";
 
@@ -37,18 +38,34 @@ export type PublishState =
 
 const SAVE_DEBOUNCE_MS = 500;
 
-function persist(doc: EditorDoc, defaultMessage: string) {
-  if (isPristine(doc, defaultMessage)) dropDraftState();
+// [wp4] replaced: the default message depends on the doc's theme
+// function persist(doc: EditorDoc, defaultMessage: string) {
+//   if (isPristine(doc, defaultMessage)) dropDraftState();
+//   else saveDraft(doc);
+// }
+function persist(doc: EditorDoc) {
+  if (isPristine(doc, getEditorCopy(doc.themeId).defaultMessage)) dropDraftState();
   else saveDraft(doc);
 }
 
 export function useEditor() {
-  const copy = getEditorCopy();
+  // const copy = getEditorCopy();
   const nav = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const store = useEditorStore(copy.defaultMessage);
+  // [wp4] /create?theme=<id> picks the theme (unknown -> valentine)
+  const [urlTheme] = useState<ThemeId | null>(() => {
+    const t = searchParams.get("theme");
+    return t === null ? null : getTheme(t).id;
+  });
+  // const store = useEditorStore(copy.defaultMessage);
+  const store = useEditorStore(
+    getEditorCopy(urlTheme).defaultMessage,
+    urlTheme ?? undefined,
+  );
   const actions = useEditorActions(store);
   const { doc, past, future, selection } = store.state;
+  const copy = useMemo(() => getEditorCopy(doc.themeId), [doc.themeId]);
+  const theme = getTheme(doc.themeId);
 
   const [ready, setReady] = useState(() => !hasDraft());
   const [restored, setRestored] = useState(false);
@@ -106,6 +123,9 @@ export function useEditor() {
         store.load(d);
         initialDoc.current = d;
         setRestored(true);
+        // [wp4] an explicit ?theme=… that differs from the draft switches it
+        // (one undo step back to the draft's theme)
+        if (urlTheme && urlTheme !== d.themeId) actions.setTheme(urlTheme);
       }
       void gcBlobs(d);
       setReady(true);
@@ -129,21 +149,37 @@ export function useEditor() {
     }
   }, [ready, searchParams, setSearchParams, actions]);
 
+  // [wp4] keep ?theme= in sync so a reload / shared link keeps the theme
+  useEffect(() => {
+    if (!ready) return;
+    if (searchParams.get("theme") === doc.themeId) return;
+    const next = new URLSearchParams(searchParams);
+    next.set("theme", doc.themeId);
+    setSearchParams(next, { replace: true });
+  }, [ready, doc.themeId, searchParams, setSearchParams]);
+
+  // [wp4] load the theme's faces (and the text styles in use) up front so
+  // text is measured / drawn with the real font
+  const styleKey = doc.textLayers.map((t) => t.style).join(",");
+  useEffect(() => {
+    void ensureThemeFonts(getTheme(doc.themeId), styleKey.split(","));
+  }, [doc.themeId, styleKey]);
+
   // ----- autosave ----------------------------------------------------------
   const dirty = useRef(false);
   useEffect(() => {
     if (!ready || doc === initialDoc.current) return;
     dirty.current = true;
     const t = window.setTimeout(() => {
-      persist(doc, copy.defaultMessage);
+      persist(doc);
       dirty.current = false;
     }, SAVE_DEBOUNCE_MS);
     return () => window.clearTimeout(t);
-  }, [doc, ready, copy.defaultMessage]);
+  }, [doc, ready]);
   useEffect(() => {
     const flush = () => {
       if (dirty.current) {
-        persist(live.current.doc, getEditorCopy().defaultMessage);
+        persist(live.current.doc);
         dirty.current = false;
       }
     };
@@ -225,13 +261,19 @@ export function useEditor() {
     const d = live.current.doc;
     const photos = visiblePhotoEntries(d); // hidden/parked photos are not uploaded
     const total = photos.length;
-    let done = photos.filter(([, p]) => uploaded.current.has(p.id)).length;
+    let done = photos.filter(
+      ([, p]) => uploaded.current.has(p.id) || !!p.remoteUrl,
+    ).length;
     setPublish({ phase: "uploading", done, total });
     try {
       const urlsOut = await Promise.all(
         photos.map(async ([, p]) => {
           const cached = uploaded.current.get(p.id);
           if (cached) return cached;
+          // [wp4] remote photos (reply) are already on the server
+          if (p.remoteUrl) return p.remoteUrl;
+          if (!p.file) throw new Error("A photo is missing. Please add it again.");
+          // const url = await uploadOne(p.file);
           const url = await uploadOne(p.file);
           uploaded.current.set(p.id, url);
           done += 1;
@@ -265,18 +307,22 @@ export function useEditor() {
         void id;
         return rest;
       });
-      // TODO[wp4]: pass themeId (and bgUrl/bgX/bgY/bgScale for templateId
-      // "custom") once createCard in ../api.ts accepts them.
-      const data = await createCard(
-        d.templateId,
+      // [wp4] options object: themeId (+ custom background, parentSlug)
+      // const data = await createCard(
+      //   d.templateId, message, textColor, textStyle,
+      //   photoBody, stickerBody, textBody, d.revealType,
+      // );
+      const data = await createCard({
+        themeId: d.themeId,
+        templateId: d.templateId,
         message,
         textColor,
         textStyle,
-        photoBody,
-        stickerBody,
-        textBody,
-        d.revealType,
-      );
+        photos: photoBody,
+        stickers: stickerBody,
+        textLayers: textBody,
+        revealType: d.revealType,
+      });
       if (data.editToken) setCardToken(data.slug, data.editToken);
       await clearDraft();
       dirty.current = false;
@@ -302,6 +348,7 @@ export function useEditor() {
   return useMemo(
     () => ({
       copy,
+      theme,
       doc,
       selection,
       canUndo: past.length > 0,
@@ -321,6 +368,7 @@ export function useEditor() {
     }),
     [
       copy,
+      theme,
       doc,
       selection,
       past.length,

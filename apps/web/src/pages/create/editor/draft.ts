@@ -2,7 +2,9 @@
 // IndexedDB (keyed by photo id). Survives refresh and in-tab navigation
 // (e.g. /unlock-demo and back); cleared after a successful publish.
 
-import { templates } from "../templates";
+// [wp4] templates of every theme are valid now
+// import { templates } from "../templates";
+import { findTemplate, isThemeId, themeFromTemplateId } from "../../../themes";
 import type { EditorDoc, EditorPhoto } from "./model";
 import { MAIN_TEXT_ID, isRevealType } from "./model";
 import { deleteBlobs, getBlob, listBlobs, putBlob } from "./draftDb";
@@ -84,7 +86,10 @@ function readStored(): StoredDraft | null {
     const d = JSON.parse(raw) as StoredDraft;
     if (d?.v !== 1 || !d.doc || typeof d.doc !== "object") return null;
     const doc = d.doc;
-    if (!templates[doc.templateId]) return null;
+    // if (!templates[doc.templateId]) return null;
+    if (!findTemplate(doc.templateId)) return null;
+    // drafts saved before themes existed are valentine (or implied by template)
+    if (!isThemeId(doc.themeId)) doc.themeId = themeFromTemplateId(doc.templateId).id;
     if (!Array.isArray(doc.stickers) || !Array.isArray(doc.textLayers))
       return null;
     if (!doc.textLayers.some((t) => t.id === MAIN_TEXT_ID)) return null;

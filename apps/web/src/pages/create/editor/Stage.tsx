@@ -407,7 +407,7 @@ export default function Stage({
               />
               <div
                 ref={boxRef}
-                className="absolute left-1/2 top-1/2 rounded-md border-white shadow-[0_0_0_1px_rgba(236,72,153,0.9)]"
+                className="absolute left-1/2 top-1/2 rounded-md border-white shadow-[0_0_0_1px_rgb(var(--ed-pink-500,236_72_153)/0.9)]"
                 style={{ display: "none", borderStyle: "solid", transformOrigin: "center" }}
               >
                 <div

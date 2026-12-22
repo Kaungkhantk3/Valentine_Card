@@ -15,8 +15,10 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
-import { templates } from "../templates";
-import { STICKERS } from "../stickers";
+// [wp4] templates / stickers come from the active theme
+// import { templates } from "../templates";
+// import { STICKERS } from "../stickers";
+import { THEME_LIST, type ThemeId } from "../../../themes";
 import { SHAPES, type ShapeId } from "../shapes";
 import { SHAPE_ORDER } from "../constants";
 import { fontClassFor } from "../../../lib/card";
@@ -43,11 +45,55 @@ const pill =
 
 // ---------------------------------------------------------------------------
 
-export function LayoutPanel({ api }: { api: EditorApi }) {
+// [wp4] occasion (theme) switcher
+export function ThemeSwitcher({ api }: { api: EditorApi }) {
   const { doc, actions, copy } = api;
-  const list = Object.values(templates);
+  return (
+    <div
+      role="radiogroup"
+      aria-label={copy.occasionTitle}
+      className="mb-4 grid grid-cols-3 gap-1 rounded-2xl bg-white p-1 shadow-sm"
+    >
+      {THEME_LIST.map((t) => {
+        const on = t.id === doc.themeId;
+        return (
+          <button
+            key={t.id}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={() => actions.setTheme(t.id)}
+            className={[
+              "flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 text-[13px] font-extrabold transition active:scale-95 motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500",
+              on
+                ? "bg-pink-500 text-white shadow-md shadow-pink-200"
+                : "text-slate-500 hover:bg-pink-50",
+            ].join(" ")}
+          >
+            <span aria-hidden className="text-base leading-none">
+              {t.emoji}
+            </span>
+            <span className="truncate">{SHORT_THEME_NAME[t.id]}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+const SHORT_THEME_NAME: Record<ThemeId, string> = {
+  valentine: "Valentine",
+  christmas: "Christmas",
+  newyear: "New Year",
+};
+
+export function LayoutPanel({ api }: { api: EditorApi }) {
+  const { doc, actions, copy, theme } = api;
+  // const list = Object.values(templates);
+  const list = theme.templates;
   return (
     <div>
+      <ThemeSwitcher api={api} />
       <PanelHeader
         eyebrow={copy.layoutTitle}
         title={getTpl(doc.templateId).name ?? "Layout"}
@@ -441,7 +487,7 @@ export function StickersPanel({
   api: EditorApi;
   onAdded?: () => void;
 }) {
-  const { doc, actions, copy } = api;
+  const { doc, actions, copy, theme } = api;
   const full = doc.stickers.length >= MAX_STICKERS;
   return (
     <div>
@@ -451,7 +497,8 @@ export function StickersPanel({
         aside={`${doc.stickers.length}/${MAX_STICKERS}`}
       />
       <div className="grid grid-cols-5 gap-2">
-        {STICKERS.map((s) => (
+        {/* {STICKERS.map((s) => ( */}
+        {theme.stickers.map((s) => (
           <button
             key={s.id}
             type="button"
@@ -492,7 +539,9 @@ const REVEALS: {
 ];
 
 export function RevealPanel({ api }: { api: EditorApi }) {
-  const { doc, actions, copy } = api;
+  const { doc, actions, copy, theme } = api;
+  // [wp4] seasonal themes name the mechanics their own way (valentine: as before)
+  const seasonal = theme.id !== "valentine";
   const cur = doc.revealType;
   return (
     <div>
@@ -543,8 +592,14 @@ export function RevealPanel({ api }: { api: EditorApi }) {
               >
                 <Icon className="h-5 w-5" />
               </span>
-              <span className="text-xs font-extrabold text-slate-700">{title}</span>
-              <span className="text-[10px] font-semibold text-slate-400">{hint}</span>
+              <span className="text-xs font-extrabold text-slate-700">
+                {/* {title} */}
+                {(seasonal && theme.revealSkin.labels?.[id]) || title}
+              </span>
+              <span className="text-[10px] font-semibold text-slate-400">
+                {/* {hint} */}
+                {(seasonal && theme.copy.revealHint[id]) || hint}
+              </span>
             </button>
           );
         })}

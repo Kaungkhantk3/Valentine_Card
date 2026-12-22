@@ -15,6 +15,7 @@ import {
   type EditorDoc,
   type LayerKey,
 } from "./model";
+import type { ThemeId } from "../../../themes";
 
 export const HISTORY_CAP = 50;
 export const MERGE_MS = 500;
@@ -134,9 +135,17 @@ export function editorReducer(
   }
 }
 
-export function initEditorState(defaultMessage: string): EditorState {
+// [wp4] the starting doc depends on the theme
+export function initEditorState({
+  defaultMessage,
+  themeId,
+}: {
+  defaultMessage: string;
+  themeId?: ThemeId;
+}): EditorState {
   return {
-    doc: createInitialDoc(defaultMessage),
+    // doc: createInitialDoc(defaultMessage),
+    doc: createInitialDoc(defaultMessage, themeId),
     past: [],
     future: [],
     selection: null,
@@ -155,10 +164,13 @@ export type EditorStore = {
   load: (doc: EditorDoc) => void;
 };
 
-export function useEditorStore(defaultMessage: string): EditorStore {
+export function useEditorStore(
+  defaultMessage: string,
+  themeId?: ThemeId,
+): EditorStore {
   const [state, dispatch] = useReducer(
     editorReducer,
-    defaultMessage,
+    { defaultMessage, themeId },
     initEditorState,
   );
   const fns = useMemo(

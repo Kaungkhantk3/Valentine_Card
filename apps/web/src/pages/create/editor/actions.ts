@@ -26,7 +26,12 @@ import {
   type EditorPhoto,
   type LayerKey,
   type Xform,
+  CUSTOM_ID,
+  autoTextY,
+  toEditorTextStyle,
 } from "./model";
+import { getTheme, type ThemeId } from "../../../themes";
+import { getEditorCopy } from "./copy";
 
 export type PreparedPhoto = {
   id: string;
@@ -199,6 +204,74 @@ export function canDuplicate(doc: EditorDoc, key: LayerKey): boolean {
   return false; // photos are bound to slots
 }
 
+/**
+ * [wp4] Switch template (pure). Old offsets are meaningless in new frames:
+ * each photo is reset to the new template's defaults (photos beyond the slot
+ * count are parked, not deleted, so switching back keeps them). A main
+ * message still at the old template's default height follows the new
+ * template's clear text area.
+ */
+export function retemplate(doc: EditorDoc, templateId: string): EditorDoc {
+  if (doc.templateId === templateId) return doc;
+  const next: EditorDoc = { ...doc, templateId };
+  const tpl = getTpl(templateId);
+  const photos: EditorDoc["photos"] = {};
+  for (const [k, p] of Object.entries(doc.photos)) {
+    const i = Number(k);
+    photos[i] = { ...p, ...defaultPhotoXform(next, i, p.iw, p.ih) };
+    photos[i].shape = (tpl.defaultShape ?? p.shape) as ShapeId;
+  }
+  const oldY = autoTextY(doc.templateId);
+  const newY = autoTextY(templateId);
+  const textLayers =
+    oldY === newY
+      ? doc.textLayers
+      : doc.textLayers.map((t) =>
+          t.id === MAIN_TEXT_ID && t.x === 0 && t.y === oldY
+            ? { ...t, y: newY }
+            : t,
+        );
+  return { ...next, photos, textLayers };
+}
+
+/**
+ * [wp4] Switch theme (pure). Picks the new theme's default template (a
+ * custom background stays), and swaps the main message's text / colour /
+ * style only where they are still the old theme's defaults. Stickers are all
+ * kept: the API accepts every theme's sticker ids on any card.
+ */
+export function switchTheme(doc: EditorDoc, themeId: ThemeId): EditorDoc {
+  if (doc.themeId === themeId) return doc;
+  const from = getTheme(doc.themeId);
+  const to = getTheme(themeId);
+  const fromMsg = getEditorCopy(from.id).defaultMessage;
+  const toMsg = getEditorCopy(to.id).defaultMessage;
+  let next: EditorDoc = { ...doc, themeId: to.id };
+  if (doc.templateId !== CUSTOM_ID) {
+    next = retemplate(next, to.defaultTemplateId);
+  }
+  next = {
+    ...next,
+    textLayers: next.textLayers.map((t) => {
+      if (t.id !== MAIN_TEXT_ID) return t;
+      const fromStyle = toEditorTextStyle(from.copy.defaultTextStyle);
+      return {
+        ...t,
+        content: t.content === fromMsg ? toMsg : t.content,
+        color:
+          t.color.toLowerCase() === from.copy.defaultTextColor.toLowerCase()
+            ? to.copy.defaultTextColor
+            : t.color,
+        style:
+          t.style === fromStyle
+            ? toEditorTextStyle(to.copy.defaultTextStyle)
+            : t.style,
+      };
+    }),
+  };
+  return next;
+}
+
 export function useEditorActions(store: EditorStore) {
   const { apply, select, undo, redo, load } = store;
   return useMemo(() => {
@@ -208,10 +281,24 @@ export function useEditorActions(store: EditorStore) {
       select,
       load,
 
-      reset(defaultMessage: string) {
-        apply(() => createInitialDoc(defaultMessage), { select: null });
+      // [wp4] keeps the theme
+      reset(defaultMessage: string, themeId?: ThemeId) {
+        // apply(() => createInitialDoc(defaultMessage), { select: null });
+        apply((doc) => createInitialDoc(defaultMessage, themeId ?? doc.themeId), {
+          select: null,
+        });
       },
 
+      setTheme(themeId: ThemeId) {
+        apply((doc) => switchTheme(doc, themeId), { select: null });
+      },
+
+      // [wp4] replaced by retemplate() (same photo handling + text area)
+      setTemplate(templateId: string) {
+        apply((doc) => retemplate(doc, templateId), { select: null });
+      },
+
+      /* [wp4] replaced:
       setTemplate(templateId: string) {
         apply(
           (doc) => {
@@ -232,6 +319,7 @@ export function useEditorActions(store: EditorStore) {
           { select: null },
         );
       },
+      */
 
       addPhotos(photos: PreparedPhoto[], preferred?: number) {
         const firstId = photos[0]?.id;

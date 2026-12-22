@@ -2,6 +2,8 @@
 // swap them per theme (e.g. Christmas / New Year) without touching components.
 // Keep this a plain object: `getEditorCopy()` is the single read point.
 
+import { getTheme, type ThemeId } from "../../../themes";
+
 export type EditorCopy = {
   appName: string;
   editorTitle: string;
@@ -19,6 +21,16 @@ export type EditorCopy = {
   emptyCardHint: string;
   draftRestored: string;
   startOver: string;
+  // [wp4] themes, custom background, reply
+  occasionTitle: string;
+  uploadOwn: string;
+  uploadOwnHint: string;
+  uploadRights: string;
+  yourBackground: string;
+  editBackground: string;
+  removeBackground: string;
+  replyingTo: string;
+  viewOriginal: string;
 };
 
 export const DEFAULT_EDITOR_COPY: EditorCopy = {
@@ -38,9 +50,34 @@ export const DEFAULT_EDITOR_COPY: EditorCopy = {
   emptyCardHint: "Tap a frame to add a photo",
   draftRestored: "Restored your draft",
   startOver: "Start over",
+  occasionTitle: "Occasion",
+  uploadOwn: "Upload your own",
+  uploadOwnHint: "Use your own photo as the background",
+  uploadRights: "Only upload images you have the right to use.",
+  yourBackground: "Your background",
+  editBackground: "Edit background",
+  removeBackground: "Remove",
+  replyingTo: "Replying to a card",
+  viewOriginal: "View it",
 };
 
-// TODO[wp5]: return the active theme's copy (themeId -> Partial<EditorCopy>).
-export function getEditorCopy(): EditorCopy {
-  return DEFAULT_EDITOR_COPY;
+// [wp4] replaced: per-theme copy (valentine = DEFAULT_EDITOR_COPY, unchanged)
+// export function getEditorCopy(): EditorCopy {
+//   return DEFAULT_EDITOR_COPY;
+// }
+const THEME_COPY: Record<ThemeId, Partial<EditorCopy>> = {
+  valentine: {},
+  christmas: {
+    appName: "Christmas Card",
+    defaultMessage: getTheme("christmas").copy.defaultMessage,
+  },
+  newyear: {
+    appName: "New Year Card",
+    defaultMessage: getTheme("newyear").copy.defaultMessage,
+  },
+};
+
+export function getEditorCopy(themeId?: string | null): EditorCopy {
+  const id = getTheme(themeId).id;
+  return { ...DEFAULT_EDITOR_COPY, ...THEME_COPY[id] };
 }

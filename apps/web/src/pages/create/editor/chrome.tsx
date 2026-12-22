@@ -132,7 +132,10 @@ export function EditorPanel({
   return (
     <aside
       aria-label="Editor tools"
-      className="relative z-20 flex shrink-0 flex-col rounded-t-[28px] border-t border-white bg-[#FFF4F8]/95 shadow-[0_-12px_40px_-12px_rgba(236,72,153,0.25)] backdrop-blur-xl lg:h-full lg:w-[400px] lg:rounded-none lg:border-l lg:border-pink-100 lg:border-t-0 lg:shadow-none"
+      // [wp4] themed panel tint (valentine: same #FFF4F8 / pink shadow)
+      // className="relative z-20 flex shrink-0 flex-col rounded-t-[28px] border-t border-white bg-[#FFF4F8]/95 shadow-[0_-12px_40px_-12px_rgba(236,72,153,0.25)] backdrop-blur-xl lg:h-full lg:w-[400px] lg:rounded-none lg:border-l lg:border-pink-100 lg:border-t-0 lg:shadow-none"
+      className="relative z-20 flex shrink-0 flex-col rounded-t-[28px] border-t border-white shadow-[0_-12px_40px_-12px_rgb(var(--ed-pink-500,236_72_153)/0.25)] backdrop-blur-xl lg:h-full lg:w-[400px] lg:rounded-none lg:border-l lg:border-pink-100 lg:border-t-0 lg:shadow-none"
+      style={{ backgroundColor: "var(--ed-panel, rgba(255,244,248,0.95))" }}
     >
       <button
         type="button"
