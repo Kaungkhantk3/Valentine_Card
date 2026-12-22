@@ -41,7 +41,8 @@ export default function ExportPage({ card, template, children }: ExportPageProps
 
       <div className="relative z-10 w-full max-w-xl">
         <Link
-          to="/create"
+          // to="/create" // [e2e] opened a Valentine editor from Christmas/New Year cards
+          to={`/create?theme=${encodeURIComponent(theme.id)}`}
           className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition hover:brightness-105"
           style={surface.panel}
         >
