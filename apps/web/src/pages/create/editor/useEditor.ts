@@ -14,7 +14,16 @@ import {
   uid,
   visiblePhotoEntries,
   type EditorDoc,
+  type BgCrop,
+  isCustomBg,
 } from "./model";
+
+export type CropperState = {
+  source: BgSource;
+  /** source already stored (editing an existing background) */
+  srcId: string | null;
+  initial?: BgCrop;
+};
 import { prepareImage } from "./image";
 import {
   clearDraft,
@@ -24,10 +33,18 @@ import {
   loadDraft,
   saveDraft,
   savePhotoBlob,
+  saveBgBlob,
+  loadBgSource,
 } from "./draft";
 import { getEditorCopy } from "./copy";
 import { ensureThemeFonts, getTheme, type ThemeId } from "../../../themes";
-import { createCard, uploadOne } from "../api";
+import { createCard, uploadBackground, uploadOne } from "../api";
+import {
+  decodeBackground,
+  sourceBlob,
+  type BakedBg,
+  type BgSource,
+} from "./background/bake";
 import { setCardToken } from "../../../lib/cardToken";
 
 export type PublishState =
@@ -88,6 +105,7 @@ export function useEditor() {
     const used = new Set<string>();
     for (const d of [doc, ...past, ...future]) {
       for (const p of Object.values(d.photos)) used.add(p.previewUrl);
+      if (d.bg) used.add(d.bg.previewUrl); // [wp4]
     }
     for (const u of urls.current) {
       if (!used.has(u)) {
@@ -120,6 +138,7 @@ export function useEditor() {
       }
       if (d) {
         Object.values(d.photos).forEach((p) => trackUrl(p.previewUrl));
+        if (d.bg) trackUrl(d.bg.previewUrl); // [wp4]
         store.load(d);
         initialDoc.current = d;
         setRestored(true);
@@ -255,17 +274,105 @@ export function useEditor() {
     [actions, trackUrl],
   );
 
+  // ----- [wp4] custom background -------------------------------------------
+  const [cropper, setCropper] = useState<CropperState | null>(null);
+  const [bgBusy, setBgBusy] = useState(false);
+  const bgSources = useRef(new Map<string, Blob>()); // srcId -> source blob
+
+  const closeCropper = useCallback(() => {
+    setCropper((c) => {
+      c?.source.close();
+      return null;
+    });
+  }, []);
+
+  /** A file was picked for "Upload your own". */
+  const pickBackground = useCallback(async (file: File) => {
+    setError("");
+    setBgBusy(true);
+    try {
+      const source = await decodeBackground(file);
+      setCropper({ source, srcId: null });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't open that image.");
+    } finally {
+      setBgBusy(false);
+    }
+  }, []);
+
+  /** Re-open the cropper on the original source (memory, else draft DB). */
+  const editBackground = useCallback(async () => {
+    const bg = live.current.doc.bg;
+    if (!bg) return;
+    setError("");
+    setBgBusy(true);
+    try {
+      const blob =
+        bgSources.current.get(bg.srcId) ?? (await loadBgSource(bg.srcId));
+      if (!blob) throw new Error("The original image is no longer available. Please upload it again.");
+      bgSources.current.set(bg.srcId, blob);
+      const source = await decodeBackground(blob);
+      setCropper({ source, srcId: bg.srcId, initial: bg.crop });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't open that image.");
+    } finally {
+      setBgBusy(false);
+    }
+  }, []);
+
+  const applyBackground = useCallback(
+    async (baked: BakedBg, crop: BgCrop) => {
+      const c = cropper;
+      if (!c) return;
+      let srcId = c.srcId;
+      if (!srcId) {
+        srcId = uid("bgsrc");
+        const blob = await sourceBlob(c.source);
+        if (blob) {
+          bgSources.current.set(srcId, blob);
+          void saveBgBlob(srcId, blob);
+        }
+      }
+      const id = uid("bg");
+      void saveBgBlob(id, baked.file);
+      actions.setCustomBg({
+        id,
+        file: baked.file,
+        previewUrl: trackUrl(URL.createObjectURL(baked.file)),
+        srcId,
+        crop,
+        textColor: baked.textColor,
+      });
+      closeCropper();
+    },
+    [cropper, actions, trackUrl, closeCropper],
+  );
+
   // ----- publish -----------------------------------------------------------
-  const uploaded = useRef(new Map<string, string>()); // photo id -> url
+  const uploaded = useRef(new Map<string, string>()); // photo / bg id -> url
   const handleCreate = useCallback(async () => {
     const d = live.current.doc;
     const photos = visiblePhotoEntries(d); // hidden/parked photos are not uploaded
-    const total = photos.length;
-    let done = photos.filter(
-      ([, p]) => uploaded.current.has(p.id) || !!p.remoteUrl,
-    ).length;
+    // [wp4] the custom background counts as one more upload
+    const bg = isCustomBg(d) ? d.bg! : null;
+    // const total = photos.length;
+    const total = photos.length + (bg ? 1 : 0);
+    let done =
+      photos.filter(([, p]) => uploaded.current.has(p.id) || !!p.remoteUrl)
+        .length + (bg && uploaded.current.has(bg.id) ? 1 : 0);
     setPublish({ phase: "uploading", done, total });
     try {
+      // [wp4] background first (largest); a retry reuses the uploaded URL
+      let bgUrl: string | undefined;
+      if (bg) {
+        bgUrl = uploaded.current.get(bg.id);
+        if (!bgUrl) {
+          bgUrl = await uploadBackground(bg.file);
+          uploaded.current.set(bg.id, bgUrl);
+          done += 1;
+          setPublish({ phase: "uploading", done, total });
+        }
+      }
       const urlsOut = await Promise.all(
         photos.map(async ([, p]) => {
           const cached = uploaded.current.get(p.id);
@@ -322,6 +429,8 @@ export function useEditor() {
         stickers: stickerBody,
         textLayers: textBody,
         revealType: d.revealType,
+        // [wp4] custom background: already baked to 1080x1920 (no offset)
+        ...(bg && bgUrl ? { bgUrl, bgX: 0, bgY: 0, bgScale: 1 } : {}),
       });
       if (data.editToken) setCardToken(data.slug, data.editToken);
       await clearDraft();
@@ -365,6 +474,12 @@ export function useEditor() {
       publish,
       handleCreate,
       dismissPublishError,
+      cropper,
+      bgBusy,
+      pickBackground,
+      editBackground,
+      applyBackground,
+      closeCropper,
     }),
     [
       copy,
@@ -383,6 +498,12 @@ export function useEditor() {
       publish,
       handleCreate,
       dismissPublishError,
+      cropper,
+      bgBusy,
+      pickBackground,
+      editBackground,
+      applyBackground,
+      closeCropper,
     ],
   );
 }

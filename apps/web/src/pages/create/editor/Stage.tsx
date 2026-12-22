@@ -38,6 +38,7 @@ import {
   CARD_H,
   CARD_W,
   MAIN_TEXT_ID,
+  backgroundSrc,
   describeLayer,
   geomFor,
   getTpl,
@@ -315,8 +316,10 @@ export default function Stage({
               data-card-surface
               className="absolute inset-0 isolate overflow-hidden rounded-2xl bg-[#111] shadow-2xl shadow-pink-300/40 ring-1 ring-black/5"
             >
+              {/* [wp4] theme template or the user's own (baked) background */}
               <img
-                src={tpl.backgroundSrc}
+                // src={tpl.backgroundSrc}
+                src={backgroundSrc(doc) || undefined}
                 alt=""
                 draggable={false}
                 className="pointer-events-none absolute inset-0 h-full w-full object-cover"

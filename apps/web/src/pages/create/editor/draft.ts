@@ -5,8 +5,10 @@
 // [wp4] templates of every theme are valid now
 // import { templates } from "../templates";
 import { findTemplate, isThemeId, themeFromTemplateId } from "../../../themes";
-import type { EditorDoc, EditorPhoto } from "./model";
-import { MAIN_TEXT_ID, isRevealType } from "./model";
+import type { EditorBg, EditorDoc, EditorPhoto } from "./model";
+import { CUSTOM_ID, MAIN_TEXT_ID, isRevealType } from "./model";
+import { retemplate } from "./actions";
+import { getTheme } from "../../../themes";
 import { deleteBlobs, getBlob, listBlobs, putBlob } from "./draftDb";
 
 const DRAFT_KEY = "card-editor-draft-v1";
@@ -14,8 +16,14 @@ const DRAFT_ID_KEY = "card-editor-draft-id";
 const STALE_MS = 3 * 24 * 60 * 60 * 1000;
 
 type StoredPhoto = Omit<EditorPhoto, "file" | "previewUrl">;
-type StoredDoc = Omit<EditorDoc, "photos"> & {
+// [wp4] the custom background is stored without its File / object URL
+type StoredBg = Omit<EditorBg, "file" | "previewUrl">;
+// type StoredDoc = Omit<EditorDoc, "photos"> & {
+//   photos: Record<string, StoredPhoto>;
+// };
+type StoredDoc = Omit<EditorDoc, "photos" | "bg"> & {
   photos: Record<string, StoredPhoto>;
+  bg?: StoredBg | null;
 };
 type StoredDraft = { v: 1; draftId: string; savedAt: number; doc: StoredDoc };
 
@@ -49,11 +57,19 @@ export function saveDraft(doc: EditorDoc): void {
     void previewUrl;
     photos[k] = rest;
   }
+  let bg: StoredBg | null = null;
+  if (doc.bg) {
+    const { file, previewUrl, ...rest } = doc.bg;
+    void file;
+    void previewUrl;
+    bg = rest;
+  }
   const draft: StoredDraft = {
     v: 1,
     draftId: getDraftId(),
     savedAt: Date.now(),
-    doc: { ...doc, photos },
+    // doc: { ...doc, photos },
+    doc: { ...doc, photos, bg },
   };
   try {
     ss()?.setItem(DRAFT_KEY, JSON.stringify(draft));
@@ -87,7 +103,11 @@ function readStored(): StoredDraft | null {
     if (d?.v !== 1 || !d.doc || typeof d.doc !== "object") return null;
     const doc = d.doc;
     // if (!templates[doc.templateId]) return null;
-    if (!findTemplate(doc.templateId)) return null;
+    // if (!findTemplate(doc.templateId)) return null;
+    if (doc.bg && !okBg(doc.bg)) doc.bg = null;
+    if (doc.templateId === CUSTOM_ID) {
+      if (!doc.bg) doc.templateId = getTheme(doc.themeId).defaultTemplateId;
+    } else if (!findTemplate(doc.templateId)) return null;
     // drafts saved before themes existed are valentine (or implied by template)
     if (!isThemeId(doc.themeId)) doc.themeId = themeFromTemplateId(doc.templateId).id;
     if (!Array.isArray(doc.stickers) || !Array.isArray(doc.textLayers))
@@ -104,8 +124,39 @@ function readStored(): StoredDraft | null {
   }
 }
 
+function okBg(b: StoredBg): boolean {
+  const c = b?.crop;
+  return (
+    typeof b?.id === "string" &&
+    typeof b.srcId === "string" &&
+    typeof b.textColor === "string" &&
+    !!c &&
+    (c.mode === "cover" || c.mode === "fit") &&
+    isNum(c.zoom) &&
+    isNum(c.x) &&
+    isNum(c.y)
+  );
+}
+
+/** [wp4] Stores a background blob (baked JPEG or source) for the current draft. */
+export function saveBgBlob(key: string, blob: Blob): Promise<unknown> {
+  return putBlob({
+    key,
+    draftId: getDraftId(),
+    blob,
+    type: blob.type || "image/jpeg",
+    savedAt: Date.now(),
+  });
+}
+
+/** [wp4] A stored background source blob (for "Edit background" after reload). */
+export async function loadBgSource(key: string): Promise<Blob | null> {
+  return (await getBlob(key))?.blob ?? null;
+}
+
 /** Stores a photo's (already downscaled) blob for the current draft. */
-export function savePhotoBlob(photo: { id: string; file: File }): void {
+export function savePhotoBlob(photo: { id: string; file?: File }): void {
+  if (!photo.file) return; // [wp4] remote photos have no blob
   void putBlob({
     key: photo.id,
     draftId: getDraftId(),
@@ -134,7 +185,22 @@ export async function loadDraft(): Promise<EditorDoc | null> {
       photos[Number(k)] = { ...p, file, previewUrl: URL.createObjectURL(file) };
     }),
   );
-  return { ...d.doc, photos };
+  // [wp4] custom background: re-create its File / object URL
+  let bg: EditorBg | null = null;
+  const sb = d.doc.bg;
+  if (sb) {
+    const rec = await getBlob(sb.id);
+    if (rec?.blob) {
+      const file = new File([rec.blob], "background.jpg", { type: "image/jpeg" });
+      bg = { ...sb, file, previewUrl: URL.createObjectURL(file) };
+    }
+  }
+  // return { ...d.doc, photos };
+  const doc: EditorDoc = { ...d.doc, photos, bg };
+  if (doc.templateId === CUSTOM_ID && !bg) {
+    return retemplate(doc, getTheme(doc.themeId).defaultTemplateId);
+  }
+  return doc;
 }
 
 function okPhoto(p: StoredPhoto): boolean {
@@ -144,6 +210,11 @@ function okPhoto(p: StoredPhoto): boolean {
 /** Drops blobs no longer referenced by this draft, and stale other drafts. */
 export async function gcBlobs(doc: EditorDoc | null): Promise<void> {
   const keep = new Set(Object.values(doc?.photos ?? {}).map((p) => p.id));
+  // [wp4] the background's baked JPEG and its source
+  if (doc?.bg) {
+    keep.add(doc.bg.id);
+    keep.add(doc.bg.srcId);
+  }
   const me = getDraftId();
   const now = Date.now();
   const all = await listBlobs();

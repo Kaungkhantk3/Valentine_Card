@@ -26,6 +26,7 @@ import {
   type EditorPhoto,
   type LayerKey,
   type Xform,
+  type EditorBg,
   CUSTOM_ID,
   autoTextY,
   toEditorTextStyle,
@@ -291,6 +292,35 @@ export function useEditorActions(store: EditorStore) {
 
       setTheme(themeId: ThemeId) {
         apply((doc) => switchTheme(doc, themeId), { select: null });
+      },
+
+      /**
+       * [wp4] Use (or update) the user's own background: templateId
+       * "custom", free placement. The main message moves to the bottom third
+       * (if still at its default spot) and takes the sampled readable colour
+       * (if its colour is still a default one).
+       */
+      setCustomBg(bg: EditorBg) {
+        apply(
+          (doc) => {
+            const prev = doc.bg;
+            const next = retemplate(doc, CUSTOM_ID);
+            const themeColor = getTheme(doc.themeId).copy.defaultTextColor;
+            const auto = (c: string) =>
+              c.toLowerCase() === themeColor.toLowerCase() ||
+              (!!prev && c.toLowerCase() === prev.textColor.toLowerCase());
+            return {
+              ...next,
+              bg,
+              textLayers: next.textLayers.map((t) =>
+                t.id === MAIN_TEXT_ID && auto(t.color)
+                  ? { ...t, color: bg.textColor }
+                  : t,
+              ),
+            };
+          },
+          { select: null },
+        );
       },
 
       // [wp4] replaced by retemplate() (same photo handling + text area)

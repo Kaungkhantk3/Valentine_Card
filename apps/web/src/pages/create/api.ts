@@ -12,6 +12,28 @@ export async function uploadOne(file: File): Promise<string> {
   return upJson.url as string;
 }
 
+/**
+ * [wp4] Upload a custom background (1080x1920 JPEG baked by the editor).
+ * POST /upload-background, multipart field "file"; returns its URL.
+ */
+export async function uploadBackground(file: File): Promise<string> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${API}/upload-background`, { method: "POST", body: form });
+  let json: { url?: unknown; error?: unknown } | null = null;
+  try {
+    json = await res.json();
+  } catch {
+    json = null;
+  }
+  if (!res.ok || typeof json?.url !== "string") {
+    throw new Error(
+      typeof json?.error === "string" ? json.error : "Background upload failed",
+    );
+  }
+  return json.url;
+}
+
 // [wp4] createCard takes an options object (themeId, custom background,
 // parentSlug); the original positional call still works.
 export type CreateCardInput = {

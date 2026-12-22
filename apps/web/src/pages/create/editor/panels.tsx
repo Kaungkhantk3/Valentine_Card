@@ -13,6 +13,8 @@ import {
   Plus,
   Sparkles,
   Trash2,
+  Upload,
+  Crop,
   Users,
 } from "lucide-react";
 // [wp4] templates / stickers come from the active theme
@@ -25,6 +27,7 @@ import { fontClassFor } from "../../../lib/card";
 import type { RevealType } from "../../reveal/types";
 import type { EditorApi } from "./useEditor";
 import {
+  CUSTOM_ID,
   MAIN_TEXT_ID,
   MAX_STICKERS,
   MAX_TEXT_LAYERS,
@@ -87,7 +90,80 @@ const SHORT_THEME_NAME: Record<ThemeId, string> = {
   newyear: "New Year",
 };
 
-export function LayoutPanel({ api }: { api: EditorApi }) {
+// [wp4] "Upload your own" tile (or the current own background)
+function CustomBgTile({
+  api,
+  onUpload,
+}: {
+  api: EditorApi;
+  onUpload: () => void;
+}) {
+  const { doc, actions, copy, bgBusy } = api;
+  const tile =
+    "group relative flex aspect-[9/16] w-full flex-col items-center justify-center overflow-hidden rounded-xl border-2 transition active:scale-95 motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500";
+  if (!doc.bg) {
+    return (
+      <button
+        type="button"
+        onClick={onUpload}
+        disabled={bgBusy}
+        aria-label={`${copy.uploadOwn}: ${copy.uploadOwnHint}`}
+        className={`${tile} gap-1 border-dashed border-pink-300 bg-pink-50/80 p-1 text-pink-600 hover:bg-pink-100/70`}
+      >
+        {bgBusy ? (
+          <Loader2 className="h-6 w-6 animate-spin motion-reduce:animate-none" />
+        ) : (
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white shadow-sm">
+            <Upload className="h-[18px] w-[18px]" />
+          </span>
+        )}
+        <span className="text-center text-[11px] font-extrabold leading-tight">
+          {copy.uploadOwn}
+        </span>
+      </button>
+    );
+  }
+  const selected = doc.templateId === CUSTOM_ID;
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      aria-label={`${copy.yourBackground} (free placement)`}
+      onClick={() => (selected ? onUpload() : actions.setTemplate(CUSTOM_ID))}
+      className={[
+        tile,
+        "bg-white p-0.5",
+        selected
+          ? "border-pink-500 shadow-md shadow-pink-200"
+          : "border-transparent hover:border-pink-200",
+      ].join(" ")}
+    >
+      <img
+        src={doc.bg.previewUrl}
+        alt=""
+        draggable={false}
+        className="h-full w-full rounded-[10px] object-cover"
+      />
+      <span className="absolute bottom-1 left-1 rounded-full bg-black/55 px-1.5 py-0.5 text-[10px] font-bold text-white">
+        Yours
+      </span>
+      {selected && (
+        <span className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-pink-500 text-white">
+          <Check className="h-3 w-3" />
+        </span>
+      )}
+    </button>
+  );
+}
+
+export function LayoutPanel({
+  api,
+  onUploadBg,
+}: {
+  api: EditorApi;
+  onUploadBg: () => void;
+}) {
   const { doc, actions, copy, theme } = api;
   // const list = Object.values(templates);
   const list = theme.templates;
@@ -104,6 +180,8 @@ export function LayoutPanel({ api }: { api: EditorApi }) {
         aria-label="Card layout"
         className="grid grid-cols-4 gap-2.5 sm:grid-cols-4"
       >
+        {/* [wp4] the user's own background comes first */}
+        <CustomBgTile api={api} onUpload={onUploadBg} />
         {list.map((t) => {
           const selected = t.id === doc.templateId;
           const slots = (t.frames?.length ?? 0) || "Free";
@@ -141,6 +219,29 @@ export function LayoutPanel({ api }: { api: EditorApi }) {
           );
         })}
       </div>
+      {doc.templateId === CUSTOM_ID && doc.bg && (
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => void api.editBackground()}
+            disabled={api.bgBusy}
+            className={`${pill} flex items-center justify-center gap-1.5 border-pink-200 bg-white text-pink-600`}
+          >
+            <Crop className="h-4 w-4" /> {copy.editBackground}
+          </button>
+          <button
+            type="button"
+            onClick={onUploadBg}
+            disabled={api.bgBusy}
+            className={`${pill} flex items-center justify-center gap-1.5 border-slate-200 bg-white text-slate-600`}
+          >
+            <Upload className="h-4 w-4" /> New photo
+          </button>
+        </div>
+      )}
+      <p className="mt-2 text-[11px] font-semibold text-slate-400">
+        {copy.uploadRights}
+      </p>
       {hiddenPhotoCount(doc) > 0 && (
         <p className="mt-3 flex items-center gap-1.5 text-xs font-semibold text-amber-600">
           <EyeOff className="h-3.5 w-3.5" />

@@ -22,6 +22,8 @@ import {
 import { ThemeProvider } from "../../../themes/ThemeProvider";
 import { ParticleLayer } from "../../../themes/ParticleLayer";
 import { editorSkin } from "./editorTheme";
+import BackgroundCropper from "./background/BackgroundCropper";
+import { ACCEPT as BG_ACCEPT } from "./background/bake";
 import { MAIN_TEXT_ID, layerKey, parseKey, type LayerKind } from "./model";
 
 const KIND_TAB: Record<LayerKind, TabId> = {
@@ -56,6 +58,7 @@ export default function EditorPage() {
   const [open, setOpen] = useState(true);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const bgFileRef = useRef<HTMLInputElement>(null); // [wp4]
   const pickTarget = useRef<number | undefined>(undefined);
 
   // follow the selected layer with the matching tab (only if the panel is
@@ -200,7 +203,10 @@ export default function EditorPage() {
           onTab={onTab}
           onToggle={() => setOpen((o) => !o)}
         >
-          {tab === "layout" && <LayoutPanel api={api} />}
+          {/* {tab === "layout" && <LayoutPanel api={api} />} */}
+          {tab === "layout" && (
+            <LayoutPanel api={api} onUploadBg={() => bgFileRef.current?.click()} />
+          )}
           {tab === "photos" && <PhotosPanel api={api} onPick={onPickPhoto} />}
           {tab === "text" && <TextPanel api={api} onEditText={onEditText} />}
           {tab === "decor" && (
@@ -226,6 +232,29 @@ export default function EditorPage() {
           if (files.length) collapseOnMobile();
         }}
       />
+
+      {/* [wp4] custom background picker + cropper */}
+      <input
+        ref={bgFileRef}
+        type="file"
+        accept={BG_ACCEPT}
+        className="hidden"
+        aria-hidden
+        tabIndex={-1}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) void api.pickBackground(f);
+        }}
+      />
+      {api.cropper && (
+        <BackgroundCropper
+          source={api.cropper.source}
+          initial={api.cropper.initial}
+          onCancel={api.closeCropper}
+          onUse={(baked, crop) => void api.applyBackground(baked, crop)}
+        />
+      )}
 
       {editing && (
         <TextEditOverlay
