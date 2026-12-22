@@ -115,7 +115,8 @@ export default function FindTheRealHeart({ onUnlock, skin }: RevealMechanismProp
             key={heart.id}
             onClick={() => handleHeartTap(heart.id)}
             disabled={hasWon}
-            aria-label={skin ? `Option ${heart.id + 1}` : undefined}
+            // aria-label={skin ? `Option ${heart.id + 1}` : undefined} // [e2e] Valentine buttons had no name
+            aria-label={skin ? `Option ${heart.id + 1}` : `Heart ${heart.id + 1} of ${heartCount}`}
             className={`absolute w-16 h-16 transition-all duration-300 cursor-pointer
               ${heart.isShaking ? "animate-shake" : "animate-heartbeat"}
               ${hasWon && heart.isCorrect ? "animate-pulse scale-150 z-10" : ""}
