@@ -1,6 +1,30 @@
+/* [themes] Self-hosted fonts (@fontsource). @import must precede everything else.
+   Only the weights the app uses; each face downloads on first use. */
+@import "@fontsource/pacifico/400.css";
+@import "@fontsource/dancing-script/400.css";
+@import "@fontsource/dancing-script/700.css";
+@import "@fontsource/poppins/400.css";
+@import "@fontsource/poppins/600.css";
+@import "@fontsource/poppins/700.css";
+@import "@fontsource/playfair-display/400.css";
+@import "@fontsource/playfair-display/700.css";
+@import "@fontsource/mountains-of-christmas/700.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* [themes] theme tokens; ThemeProvider overrides these per theme (defaults = valentine). */
+:root {
+  --c-bg: #fff5f8;
+  --c-primary: #ec4899;
+  --c-accent: #fb7185;
+  --c-text: #334155;
+  --c-gradient: linear-gradient(135deg, #db2777 0%, #fb7185 100%);
+  --font-display: "Pacifico", cursive;
+  --font-body: "Poppins", ui-sans-serif, system-ui, sans-serif;
+  --font-handwritten: "Pacifico", cursive;
+}
 
 .font-accent {
   font-family:'Pacifico', cursive;
@@ -27,7 +51,15 @@
   animation: fall linear infinite;
 }
 
+/* [themes] replaced placeholder families with self-hosted fonts.
+   Keep in sync with FONT_STACKS in src/themes/fonts.ts (canvas renderer).
 .font-handwritten { font-family: "YourHandwrittenFont", Pacifico; }
 .font-cursive { font-family: "YourCursiveFont", cursive; }
 .font-modern { font-family: ui-sans-serif, system-ui; }
 .font-classic { font-family: ui-serif, Georgia, serif; }
+*/
+.font-handwritten { font-family: "Pacifico", cursive; }
+.font-cursive { font-family: "Dancing Script", cursive; }
+.font-elegant { font-family: "Dancing Script", cursive; }
+.font-modern { font-family: "Poppins", ui-sans-serif, system-ui, sans-serif; }
+.font-classic { font-family: "Playfair Display", ui-serif, Georgia, serif; }

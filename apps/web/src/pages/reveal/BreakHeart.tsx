@@ -1,8 +1,8 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Heart, Key } from "lucide-react";
 import type { RevealMechanismProps } from "./types";
 
-export default function BreakHeart({ onUnlock }: RevealMechanismProps) {
+export default function BreakHeart({ onUnlock, skin }: RevealMechanismProps) {
   const [keyPosition, setKeyPosition] = useState({ x: 0, y: 200 });
   const [isDragging, setIsDragging] = useState(false);
   const [isUnlocking, setIsUnlocking] = useState(false);
@@ -13,6 +13,20 @@ export default function BreakHeart({ onUnlock }: RevealMechanismProps) {
   const animationFrameRef = useRef<number | null>(null);
   const keyPosRef = useRef({ x: 0, y: 200 });
   const initialPosRef = useRef({ pointerX: 0, pointerY: 0, keyX: 0, keyY: 0 });
+  // Pending timers (cleared on unmount) + one-shot unlock guard.
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const unlockStartedRef = useRef(false);
+  // [wp5] fix: pointermove used to move the key on mouse *hover* (the initial
+  // ref is always truthy), so on desktop the key jumped away before a press.
+  const draggingRef = useRef(false);
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      timers.forEach(clearTimeout);
+      if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
+    };
+  }, []);
 
   const handlePointerDown = (e: React.PointerEvent) => {
     e.preventDefault();
@@ -26,17 +40,17 @@ export default function BreakHeart({ onUnlock }: RevealMechanismProps) {
       keyY: keyPosRef.current.y,
     };
 
+    draggingRef.current = true;
     setIsDragging(true);
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
-    if (!initialPosRef.current) return;
+    // if (!initialPosRef.current) return;
+    if (!draggingRef.current) return;
     e.preventDefault();
 
     const container = containerRef.current;
     if (!container) return;
-
-    const rect = container.getBoundingClientRect();
 
     // Calculate how much the pointer moved
     const pointerDeltaX = e.clientX - initialPosRef.current.pointerX;
@@ -69,22 +83,31 @@ export default function BreakHeart({ onUnlock }: RevealMechanismProps) {
         const dy = lockCenterY - keyCenterY;
         const distance = Math.sqrt(dx * dx + dy * dy);
 
-        if (distance < 50) {
+        if (distance < 50 && !unlockStartedRef.current) {
           // Key is close to lock - unlock!
+          unlockStartedRef.current = true;
           setIsUnlocking(true);
           setIsDragging(false);
-          setTimeout(() => {
-            setHasUnlocked(true);
+          // [cleanup] timers are now tracked so they can't fire after unmount
+          // setTimeout(() => {
+          //   setHasUnlocked(true);
+          //   setTimeout(() => {
+          //     onUnlock();
+          //   }, 1000);
+          // }, 800);
+          timersRef.current.push(
             setTimeout(() => {
-              onUnlock();
-            }, 1000);
-          }, 800);
+              setHasUnlocked(true);
+              timersRef.current.push(setTimeout(() => onUnlock(), 1000));
+            }, 800),
+          );
         }
       }
     });
   };
 
   const handlePointerUp = (e: React.PointerEvent) => {
+    draggingRef.current = false;
     (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
     setIsDragging(false);
     if (animationFrameRef.current) {
@@ -98,12 +121,25 @@ export default function BreakHeart({ onUnlock }: RevealMechanismProps) {
     <div className="relative z-10 w-full h-full flex flex-col items-center justify-center">
       {/* Title */}
       <div className="mb-16 text-center animate-fadeIn">
+        {skin ? (
+          <>
+            <h2 className="text-4xl font-bold mb-3" style={{ color: skin.title, fontFamily: skin.font }}>
+              {skin.labels.breakHeart}
+            </h2>
+            <p className="text-lg" style={{ color: skin.muted }}>
+              {skin.hints.breakHeart}
+            </p>
+          </>
+        ) : (
+          <>
         <h2 className="text-4xl font-bold text-pink-600 mb-3 font-accent">
           Unlock the Heart 💝
         </h2>
         <p className="text-slate-600 text-lg">
           Drag the key to the heart lock to open it
         </p>
+          </>
+        )}
       </div>
 
       {/* Container for draggable area */}
@@ -125,13 +161,22 @@ export default function BreakHeart({ onUnlock }: RevealMechanismProps) {
         >
           {/* Glow effect */}
           <div
-            className={`absolute inset-0 -m-12 bg-gradient-to-br from-pink-300 to-purple-300 rounded-full blur-3xl transition-all duration-500 ${
-              isUnlocking ? "opacity-60 scale-150" : "opacity-30"
-            }`}
+            className={`absolute inset-0 -m-12 rounded-full blur-3xl transition-all duration-500 ${
+              skin ? "" : "bg-gradient-to-br from-pink-300 to-purple-300"
+            } ${isUnlocking ? "opacity-60 scale-150" : "opacity-30"}`}
+            style={skin ? { background: skin.lock.glow } : undefined}
           />
 
           {/* Heart Lock */}
           <div className="relative w-32 h-32">
+            {skin ? (
+              <img
+                src={skin.lock.target}
+                alt=""
+                draggable={false}
+                className={`w-full h-full object-contain transition-all duration-500 ${isUnlocking ? "opacity-0" : ""}`}
+              />
+            ) : (
             <Heart
               className={`w-full h-full transition-all duration-500 ${
                 isUnlocking
@@ -140,13 +185,20 @@ export default function BreakHeart({ onUnlock }: RevealMechanismProps) {
               }`}
               strokeWidth={2}
             />
+            )}
 
             {/* Keyhole in center */}
             {!isUnlocking && (
               <div className="absolute inset-0 flex items-center justify-center">
                 <div className="w-6 h-6 bg-white rounded-full shadow-inner flex items-center justify-center">
-                  <div className="w-2 h-3 bg-pink-600 rounded-t-full" />
-                  <div className="absolute top-1/2 w-1.5 h-3 bg-pink-600" />
+                  <div
+                    className={`w-2 h-3 rounded-t-full ${skin ? "" : "bg-pink-600"}`}
+                    style={skin ? { background: "#3b2a12" } : undefined}
+                  />
+                  <div
+                    className={`absolute top-1/2 w-1.5 h-3 ${skin ? "" : "bg-pink-600"}`}
+                    style={skin ? { background: "#3b2a12" } : undefined}
+                  />
                 </div>
               </div>
             )}
@@ -162,10 +214,14 @@ export default function BreakHeart({ onUnlock }: RevealMechanismProps) {
                     animation: "openLeft 0.8s ease-out forwards",
                   }}
                 >
+                  {skin ? (
+                    <img src={skin.lock.target} alt="" draggable={false} className="w-full h-full object-contain" />
+                  ) : (
                   <Heart
                     className="w-full h-full text-pink-400 fill-pink-400"
                     strokeWidth={2}
                   />
+                  )}
                 </div>
                 {/* Right half */}
                 <div
@@ -175,10 +231,14 @@ export default function BreakHeart({ onUnlock }: RevealMechanismProps) {
                     animation: "openRight 0.8s ease-out forwards",
                   }}
                 >
+                  {skin ? (
+                    <img src={skin.lock.target} alt="" draggable={false} className="w-full h-full object-contain" />
+                  ) : (
                   <Heart
                     className="w-full h-full text-pink-400 fill-pink-400"
                     strokeWidth={2}
                   />
+                  )}
                 </div>
                 {/* Card inside */}
                 <div
@@ -188,7 +248,11 @@ export default function BreakHeart({ onUnlock }: RevealMechanismProps) {
                     opacity: 0,
                   }}
                 >
+                  {skin ? (
+                    <img src={skin.lock.inside} alt="" className="w-12 h-12" />
+                  ) : (
                   <div className="text-4xl">💌</div>
+                  )}
                 </div>
               </>
             )}
@@ -232,10 +296,16 @@ export default function BreakHeart({ onUnlock }: RevealMechanismProps) {
 
       {/* Hint */}
       {!isUnlocking && (
-        <div className="mt-8 text-center animate-bounce">
+        <div className={`${skin ? "mt-16" : "mt-8"} text-center animate-bounce`}>
+          {skin ? (
+            <p className="text-sm font-semibold" style={{ color: skin.title }}>
+              {skin.lock.hint}
+            </p>
+          ) : (
           <p className="text-pink-500 text-sm font-semibold">
             👆 Drag the key to the heart
           </p>
+          )}
         </div>
       )}
 
@@ -243,8 +313,17 @@ export default function BreakHeart({ onUnlock }: RevealMechanismProps) {
       {hasUnlocked && (
         <div className="absolute inset-0 flex items-center justify-center animate-fadeIn">
           <div className="text-center">
+            {skin ? (
+              <>
+                <img src={skin.lock.unlockedImage} alt="" className="w-32 h-32 mx-auto mb-4 animate-bounce" />
+                <p className="text-2xl font-bold" style={{ color: skin.title }}>{skin.lock.unlockedText}</p>
+              </>
+            ) : (
+              <>
             <div className="text-8xl mb-4 animate-bounce">💝</div>
             <p className="text-2xl font-bold text-pink-600">Unlocked!</p>
+              </>
+            )}
           </div>
         </div>
       )}

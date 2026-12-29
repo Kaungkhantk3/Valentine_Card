@@ -4,10 +4,24 @@ import type { RevealMechanismProps } from "./types";
 const SCRATCH_RADIUS = 35;
 const REVEAL_THRESHOLD = 70;
 
-export default function ScratchCard({ onUnlock }: RevealMechanismProps) {
+const VALENTINE_COVER = ["#e8e8f0", "#f5f5f8", "#e8e8f0"] as const;
+
+export default function ScratchCard({ onUnlock, skin }: RevealMechanismProps) {
+  // [wp5] cover colours per theme (valentine: the original silver)
+  const [c0, c1, c2] = skin ? skin.scratch.cover : VALENTINE_COVER;
+  const sparkle = skin ? skin.scratch.sparkle : "rgba(255, 255, 255, 0.8)";
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [isScratching, setIsScratching] = useState(false);
   const [scratchPercentage, setScratchPercentage] = useState(0);
+  // One-shot unlock guard + pending unlock timer (cleared on unmount).
+  const unlockedRef = useRef(false);
+  const unlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
+    };
+  }, []);
 
   // Initialize canvas with glittery snow texture
   useEffect(() => {
@@ -23,14 +37,14 @@ export default function ScratchCard({ onUnlock }: RevealMechanismProps) {
 
     // Create gradient background - light gray to white with shimmer
     const gradient = ctx.createLinearGradient(0, 0, 350, 450);
-    gradient.addColorStop(0, "#e8e8f0");
-    gradient.addColorStop(0.5, "#f5f5f8");
-    gradient.addColorStop(1, "#e8e8f0");
+    gradient.addColorStop(0, c0);
+    gradient.addColorStop(0.5, c1);
+    gradient.addColorStop(1, c2);
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, 350, 450);
 
     // Add glitter/sparkle effect with random white dots
-    ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
+    ctx.fillStyle = sparkle;
     for (let i = 0; i < 150; i++) {
       const x = Math.random() * 350;
       const y = Math.random() * 450;
@@ -57,7 +71,7 @@ export default function ScratchCard({ onUnlock }: RevealMechanismProps) {
       ctx.lineTo(i + 450, 450);
       ctx.stroke();
     }
-  }, []);
+  }, [c0, c1, c2, sparkle]);
 
   // Scratch function
   const scratch = useCallback(
@@ -92,10 +106,15 @@ export default function ScratchCard({ onUnlock }: RevealMechanismProps) {
       const percentage = (revealed / (pixels.length / 4)) * 100;
       setScratchPercentage(percentage);
 
-      // Trigger unlock
-      if (percentage > REVEAL_THRESHOLD) {
+      // Trigger unlock (once; pointer events keep arriving after the threshold)
+      // if (percentage > REVEAL_THRESHOLD) {
+      //   setIsScratching(false);
+      //   setTimeout(() => onUnlock(), 300);
+      // }
+      if (percentage > REVEAL_THRESHOLD && !unlockedRef.current) {
+        unlockedRef.current = true;
         setIsScratching(false);
-        setTimeout(() => onUnlock(), 300);
+        unlockTimerRef.current = setTimeout(() => onUnlock(), 300);
       }
     },
     [onUnlock],
@@ -116,12 +135,31 @@ export default function ScratchCard({ onUnlock }: RevealMechanismProps) {
   };
 
   return (
-    <div className="min-h-screen w-full flex flex-col items-center justify-center bg-gradient-to-br from-pink-100 via-pink-50 to-pink-100 p-4">
+    <div
+      className={`min-h-screen w-full flex flex-col items-center justify-center p-4 ${
+        skin ? "" : "bg-gradient-to-br from-pink-100 via-pink-50 to-pink-100"
+      }`}
+    >
       {/* Main container */}
       <div className="w-full max-w-sm">
         {/* Card wrapper with rounded container */}
-        <div className="rounded-3xl bg-gradient-to-b from-white/90 to-white/70 backdrop-blur-sm border border-white/50 shadow-2xl shadow-pink-200/40 p-6">
+        <div
+          className={`rounded-3xl backdrop-blur-sm shadow-2xl p-6 ${
+            skin ? "" : "bg-gradient-to-b from-white/90 to-white/70 border border-white/50 shadow-pink-200/40"
+          }`}
+          style={skin ? { background: skin.panel, border: `1px solid ${skin.panelBorder}` } : undefined}
+        >
           {/* Header */}
+          {skin ? (
+            <div className="text-center mb-8">
+              <h1 className="text-4xl font-bold mb-2" style={{ color: skin.title, fontFamily: skin.font }}>
+                {skin.labels.scratchCard}
+              </h1>
+              <p className="text-lg" style={{ color: skin.muted }}>
+                {skin.hints.scratchCard}
+              </p>
+            </div>
+          ) : (
           <div className="text-center mb-8">
             <h1
               className="text-4xl font-bold text-pink-700 mb-2"
@@ -133,10 +171,24 @@ export default function ScratchCard({ onUnlock }: RevealMechanismProps) {
               Scratch to see what's inside
             </p>
           </div>
+          )}
 
           {/* Scratch Card Container */}
           <div className="relative mx-auto mb-8">
             {/* Revealed card underneath */}
+            {skin ? (
+              <div
+                className="absolute inset-0 w-full h-full rounded-2xl flex items-center justify-center overflow-hidden"
+                style={{ background: skin.scratch.reveal }}
+              >
+                <div className="relative text-center px-4">
+                  <img src={skin.scratch.revealImage} alt="" className="w-28 h-28 mx-auto mb-3 object-contain" />
+                  <div className="text-white text-2xl font-bold drop-shadow-lg tracking-wide">
+                    {skin.scratch.revealText}
+                  </div>
+                </div>
+              </div>
+            ) : (
             <div className="absolute inset-0 w-full h-full bg-gradient-to-br from-pink-300 via-red-300 to-pink-400 rounded-2xl flex items-center justify-center overflow-hidden">
               <div className="absolute inset-0 bg-gradient-to-t from-red-600/20 to-transparent"></div>
               <div className="relative text-center">
@@ -146,6 +198,7 @@ export default function ScratchCard({ onUnlock }: RevealMechanismProps) {
                 </div>
               </div>
             </div>
+            )}
 
             {/* Scratch Canvas */}
             <canvas
@@ -164,21 +217,30 @@ export default function ScratchCard({ onUnlock }: RevealMechanismProps) {
 
           {/* Tip text */}
           <div className="text-center mb-6">
-            <p className="text-pink-600 font-semibold text-sm">
+            <p
+              className={`font-semibold text-sm ${skin ? "" : "text-pink-600"}`}
+              style={skin ? { color: skin.title } : undefined}
+            >
               👉 Tip: Drag to scratch
             </p>
           </div>
 
           {/* Instructions */}
           <div className="text-center">
-            <p className="text-gray-600 text-sm">
+            <p
+              className={`text-sm ${skin ? "" : "text-gray-600"}`}
+              style={skin ? { color: skin.muted } : undefined}
+            >
               Works on mobile (finger) and desktop (click + drag)
             </p>
           </div>
 
           {/* Progress indicator - hidden until scratching starts */}
           {scratchPercentage > 0 && scratchPercentage < REVEAL_THRESHOLD && (
-            <div className="mt-6 text-center text-pink-600 font-semibold text-sm">
+            <div
+              className={`mt-6 text-center font-semibold text-sm ${skin ? "" : "text-pink-600"}`}
+              style={skin ? { color: skin.title } : undefined}
+            >
               {Math.round(scratchPercentage)}% scratched
             </div>
           )}

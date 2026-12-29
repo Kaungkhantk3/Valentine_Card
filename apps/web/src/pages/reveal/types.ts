@@ -7,6 +7,8 @@ export type RevealType =
 export interface RevealMechanismProps {
   onUnlock: () => void;
   config?: RevealConfig;
+  /** [wp5] seasonal look (see ./skins); undefined = original valentine look. */
+  skin?: import("./skins").RevealSkin;
 }
 
 export type RevealConfig = FindHeartConfig | BringTogetherConfig;

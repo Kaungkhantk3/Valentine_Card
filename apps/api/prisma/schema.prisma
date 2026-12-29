@@ -13,10 +13,28 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum CardStatus {
+  DRAFT
+  PUBLISHED
+  DELETED
+  BLOCKED
+}
+
 model Card {
   id         Int      @id @default(autoincrement())
   slug       String   @unique @db.VarChar(32)
+  // DEPRECATED: plaintext edit token. New cards store NULL here and only the
+  // SHA-256 hash in editTokenHash. Kept (not dropped) for expand/contract
+  // migration safety; remove in a later contract migration.
   editToken  String?  @unique @db.VarChar(128)
+  // Lowercase hex SHA-256 of the edit token (backfilled from editToken).
+  editTokenHash String? @unique @db.Char(64)
+  status     CardStatus @default(PUBLISHED)
+  parentId   Int?
+  parent     Card?    @relation("CardReplies", fields: [parentId], references: [id], onDelete: SetNull)
+  replies    Card[]   @relation("CardReplies")
+  expiresAt  DateTime? @db.DateTime(3)
+  updatedAt  DateTime @default(now()) @updatedAt @db.DateTime(3)
   templateId String   @db.VarChar(50)
   photoUrl   String   @db.Text
   message    String   @db.VarChar(120)
@@ -29,12 +47,26 @@ model Card {
   revealType String?  @db.VarChar(32)
   createdAt  DateTime @default(now())
   shape      String   @default("heart") @db.VarChar(16)
+  // [wp1] Seasonal theme: "valentine" | "christmas" | "newyear" (validated in the API).
+  themeId    String   @default("valentine") @db.VarChar(16)
+  // [wp1] Optional user-uploaded background (templateId === "custom" iff set).
+  // Must live under <public base>/<bucket>/backgrounds/.
+  bgUrl      String?  @db.Text
+  bgX        Float    @default(0)
+  bgY        Float    @default(0)
+  bgScale    Float    @default(1)
+  // [wp1] Abuse reports; the API sets status BLOCKED at REPORT_BLOCK_THRESHOLD.
+  reportCount Int     @default(0)
   photos     CardPhoto[]
   stickers   CardSticker[]
   textLayers CardTextLayer[]
 
   @@index([createdAt])
-  @@index([editToken])
+  // Redundant: the @unique on editToken already creates an index
+  // (Card_editToken_key); dropped in migration 20261220120000.
+  // @@index([editToken])
+  @@index([parentId])
+  @@index([status, expiresAt])
 }
 
 model CardPhoto {

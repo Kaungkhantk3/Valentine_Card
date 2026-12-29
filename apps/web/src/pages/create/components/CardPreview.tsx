@@ -1,3 +1,4 @@
+// [wp3] Superseded by ../editor (see editor/EditorPage.tsx); no longer imported. Kept for reference.
 import React, { useMemo, useRef } from "react";
 import { SHAPES } from "../shapes";
 import type { PhotoState, StickerLayer, TextStyle, TextLayer } from "../types";
@@ -432,9 +433,7 @@ export default function CardPreview({
   photosByFrame,
   activeFrame,
   setActiveFrame,
-  textColor,
-  textStyle,
-  message,
+  // textColor, textStyle, message: still passed by callers, not rendered here
   error,
   touch,
   onOverlayPointerDown,
