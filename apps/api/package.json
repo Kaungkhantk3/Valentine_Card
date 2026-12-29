@@ -4,6 +4,11 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "prisma generate && tsc --noEmit && esbuild src/index.ts src/setupStorage.ts --bundle --platform=node --target=node22 --format=esm --packages=external --sourcemap --outdir=dist",
+    "start": "node --enable-source-maps dist/index.js",
+    "db:migrate": "prisma migrate deploy",
+    "storage:setup": "tsx src/setupStorage.ts",
     "prisma:studio": "prisma studio",
     "check:helpers": "tsx scripts/check-helpers.ts"
   },
@@ -24,6 +29,7 @@
     "@types/express": "^5.0.6",
     "@types/multer": "^2.0.0",
     "@types/node": "^25.0.9",
+    "esbuild": "^0.28.2",
     "ts-node-dev": "^2.0.0",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3"

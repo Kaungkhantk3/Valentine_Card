@@ -1,0 +1,53 @@
+# One domain serves everything, so the browser never makes a cross-origin
+# request. Caddy gets and renews the HTTPS certificate for SITE_URL itself.
+{$SITE_URL} {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	# Card API and share links
+	@api path /cards /cards/* /upload /upload-background /upload-card-image /s/* /health
+	handle @api {
+		reverse_proxy api:4000
+	}
+
+	# Uploaded images: read-only, and only the three public prefixes. Dropping
+	# the query string and credentials keeps S3 operations unreachable.
+	@images {
+		method GET HEAD
+		path /{$MINIO_BUCKET}/photos/* /{$MINIO_BUCKET}/backgrounds/* /{$MINIO_BUCKET}/cards/*
+	}
+	handle @images {
+		rewrite * {path}?
+		header Cache-Control "public, max-age=86400"
+		reverse_proxy storage:8333 {
+			header_up -Authorization
+		}
+	}
+	handle /{$MINIO_BUCKET}/* {
+		respond 404
+	}
+
+	# The web app. Built assets have hashed names, so they can be cached forever;
+	# a missing one is a 404 rather than the app's HTML.
+	handle /assets/* {
+		root * /srv
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+	handle {
+		root * /srv
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+
+	handle_errors {
+		header Cache-Control "no-store"
+		respond "{err.status_code} {err.status_text}"
+	}
+}
