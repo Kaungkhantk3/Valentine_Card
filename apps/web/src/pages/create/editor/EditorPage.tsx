@@ -308,7 +308,7 @@ export default function EditorPage() {
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* <main className="relative min-h-0 flex-1 bg-[radial-gradient(ellipse_at_center,rgba(251,207,232,0.55),transparent_70%)] p-3 sm:p-4 lg:p-8"> */}
         <main
-          className="relative min-h-0 flex-1 p-3 sm:p-4 lg:p-8"
+          className="relative min-h-0 flex-1 p-2 sm:p-4 lg:p-8"
           style={{
             background: `radial-gradient(ellipse at center, ${skin.glow}, transparent 70%)`,
           }}
@@ -343,7 +343,7 @@ export default function EditorPage() {
             </div>
           )}
 
-          <div className="pointer-events-none absolute inset-x-0 top-2 z-40 flex flex-col items-center gap-2 px-3">
+          <div className="pointer-events-none absolute inset-x-0 top-2 z-40 flex flex-col items-center gap-2 px-3 portrait:max-lg:top-16">
             {api.restored && (
               <Toast onClose={api.dismissRestored}>
                 <span className="flex items-center gap-3">

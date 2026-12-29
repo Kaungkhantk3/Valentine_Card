@@ -161,29 +161,6 @@ export class TransformEngine {
     }
   }
 
-  /** Screen-space bounding rect of the selected layer, relative to the stage. */
-  selectionRect(
-    key: LayerKey | null,
-  ): { x: number; y: number; w: number; h: number } | null {
-    const h = this.handle(key);
-    const k = this.host?.scale ?? 1;
-    if (!h) return null;
-    const { w, h: hh } = h.size();
-    const sw = w * h.xf.scale;
-    const sh = hh * h.xf.scale;
-    const r = (h.xf.rotate * Math.PI) / 180;
-    const bw = Math.abs(sw * Math.cos(r)) + Math.abs(sh * Math.sin(r));
-    const bh = Math.abs(sw * Math.sin(r)) + Math.abs(sh * Math.cos(r));
-    const cx = CARD_W / 2 + h.geom.origin.x + h.xf.x / h.geom.units;
-    const cy = CARD_H / 2 + h.geom.origin.y + h.xf.y / h.geom.units;
-    return {
-      x: (cx - bw / 2) * k,
-      y: (cy - bh / 2) * k,
-      w: bw * k,
-      h: bh * k,
-    };
-  }
-
   // ----- pointer handling ------------------------------------------------
 
   onPointerDown = (e: React.PointerEvent<HTMLElement>): void => {

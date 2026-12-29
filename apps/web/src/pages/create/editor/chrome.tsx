@@ -154,7 +154,7 @@ export function EditorPanel({
         aria-label={current.label}
         className={[
           "overflow-y-auto overscroll-contain px-4 transition-[height] duration-300 ease-out motion-reduce:transition-none lg:h-auto lg:flex-1 lg:px-6 lg:pb-6 lg:pt-2",
-          open ? "h-[min(38dvh,320px)] pb-3" : "h-0",
+          open ? "h-[min(27dvh,230px)] pb-3" : "h-0",
         ].join(" ")}
       >
         {children}
