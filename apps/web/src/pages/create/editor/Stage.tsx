@@ -1,5 +1,5 @@
 // [wp3] Editor stage: the 320px card (scaled to fit), the layers, selection
-// box with a single scale/rotate handle, snap guides, floating toolbar,
+// box with a single scale/rotate handle, snap guides, docked layer toolbar,
 // keyboard shortcuts and an aria-live announcement of the selected layer.
 
 import {
@@ -66,11 +66,48 @@ type StageProps = {
   maxScale?: number;
 };
 
-function useFitScale(
+// Space kept free next to the card for the layer toolbar, so it never covers
+// the card. It is reserved even with nothing selected: otherwise the card would
+// change size every time a layer is tapped.
+const DOCK = 58; // one line of 40px buttons + padding + gap to the card
+const DOCK_WIDE = 100; // two columns, when the stage is too short for one
+const TOOLBAR_LENGTH = 228; // the longest toolbar (5 buttons)
+
+type StageFit = {
+  /** card scale */
+  k: number;
+  /** where the toolbar goes: left of the card or above it */
+  dock: "side" | "top";
+  /** side dock only: wrap the buttons into two columns */
+  wide: boolean;
+  /** card offset from the centre that makes room for the toolbar */
+  dx: number;
+  dy: number;
+};
+
+/** Pick the toolbar side that leaves the larger card. */
+function fitStage(w: number, h: number, maxScale: number): StageFit {
+  const wide = h < TOOLBAR_LENGTH;
+  const rail = wide ? DOCK_WIDE : DOCK;
+  const side = Math.min((w - rail) / CARD_W, h / CARD_H, maxScale);
+  const top = Math.min(w / CARD_W, (h - DOCK) / CARD_H, maxScale);
+  const dock = side >= top ? "side" : "top";
+  const k = Math.max(side, top, 0.05);
+  // stay centred when the free space around the card is already enough
+  return {
+    k,
+    dock,
+    wide,
+    dx: dock === "side" ? Math.max(0, rail - (w - CARD_W * k) / 2) : 0,
+    dy: dock === "top" ? Math.max(0, DOCK - (h - CARD_H * k) / 2) : 0,
+  };
+}
+
+function useStageFit(
   ref: React.RefObject<HTMLElement | null>,
   maxScale: number,
-): number {
-  const [k, setK] = useState(1);
+): StageFit {
+  const [size, setSize] = useState({ w: CARD_W + 2 * DOCK, h: CARD_H });
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -78,15 +115,17 @@ function useFitScale(
       const w = el.clientWidth;
       const h = el.clientHeight;
       if (!w || !h) return;
-      const next = Math.min(w / CARD_W, h / CARD_H, maxScale);
-      setK((cur) => (Math.abs(cur - next) < 0.002 ? cur : next));
+      setSize((cur) => (cur.w === w && cur.h === h ? cur : { w, h }));
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [ref, maxScale]);
-  return k;
+  }, [ref]);
+  return useMemo(
+    () => fitStage(size.w, size.h, maxScale),
+    [size, maxScale],
+  );
 }
 
 function isEditableTarget(t: EventTarget | null): boolean {
@@ -114,9 +153,8 @@ export default function Stage({
   const boxRef = useRef<HTMLDivElement>(null);
   const guideVRef = useRef<HTMLDivElement>(null);
   const guideHRef = useRef<HTMLDivElement>(null);
-  const toolbarRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<HTMLDivElement>(null);
-  const k = useFitScale(areaRef, maxScale);
+  const { k, dock, wide, dx, dy } = useStageFit(areaRef, maxScale);
   const [engine] = useState(() => new TransformEngine());
   const uidRaw = useId();
   const uid = uidRaw.replace(/[^a-zA-Z0-9_-]/g, "");
@@ -164,7 +202,7 @@ export default function Stage({
     if (kind === "text" && (info.wasSelected || info.double)) edit(id);
   }, []);
 
-  // selection box + toolbar placement after each committed render
+  // selection box placement after each committed render
   useLayoutEffect(() => {
     engine.writeBox(selection);
     if (handleRef.current) {
@@ -173,19 +211,6 @@ export default function Stage({
     if (boxRef.current) {
       boxRef.current.style.borderWidth = `${1.5 / k}px`;
     }
-    const tb = toolbarRef.current;
-    const r = engine.selectionRect(selection);
-    if (!tb || !r) return;
-    const W = CARD_W * k;
-    const H = CARD_H * k;
-    const tw = tb.offsetWidth;
-    const th = tb.offsetHeight;
-    const gap = 12;
-    let top = r.y - th - gap;
-    if (top < 6) top = r.y + r.h + gap + 14; // below (clear the handle)
-    if (top + th > H - 6) top = Math.max(6, Math.min(H - th - 6, r.y + 6));
-    const left = Math.max(6, Math.min(W - tw - 6, r.x + r.w / 2 - tw / 2));
-    tb.style.transform = `translate(${left}px, ${top}px)`;
   });
 
   // ----- keyboard ---------------------------------------------------------
@@ -295,7 +320,7 @@ export default function Stage({
           aria-label={`${copy.appName} preview. Tab cycles layers.`}
           tabIndex={0}
           className="group/stage relative shrink-0 touch-none select-none rounded-2xl outline-none focus-visible:ring-4 focus-visible:ring-pink-300/70"
-          style={{ width: CARD_W * k, height: CARD_H * k }}
+          style={{ width: CARD_W * k, height: CARD_H * k, left: dx, top: dy }}
           onPointerDown={engine.onPointerDown}
           onPointerMove={engine.onPointerMove}
           onPointerUp={engine.onPointerUp}
@@ -429,14 +454,25 @@ export default function Stage({
             </div>
           </div>
 
-          {/* floating toolbar (unscaled, clamped inside the card) */}
+          {/* layer toolbar (unscaled, docked beside or above the card) */}
           {selection && (
             <div
-              ref={toolbarRef}
               data-no-gesture
               role="toolbar"
               aria-label="Layer actions"
-              className="absolute left-0 top-0 z-50 flex items-center gap-0.5 rounded-full border border-white bg-white/95 p-1 shadow-xl shadow-pink-900/10 backdrop-blur transition-opacity duration-150 group-data-[gesturing=true]/stage:pointer-events-none group-data-[gesturing=true]/stage:opacity-0 motion-reduce:transition-none"
+              aria-orientation={dock === "side" ? "vertical" : "horizontal"}
+              className={[
+                "absolute z-50 items-center gap-0.5 border border-white bg-white/95 p-1 shadow-xl shadow-pink-900/10 backdrop-blur transition-opacity duration-150 group-data-[gesturing=true]/stage:pointer-events-none group-data-[gesturing=true]/stage:opacity-0 motion-reduce:transition-none",
+                dock === "top"
+                  ? "bottom-full left-1/2 mb-2 flex -translate-x-1/2 rounded-full"
+                  : "right-full top-1/2 mr-2 -translate-y-1/2",
+                dock === "side" &&
+                  (wide
+                    ? "grid grid-cols-[repeat(2,2.5rem)] rounded-3xl"
+                    : "flex flex-col rounded-full"),
+              ]
+                .filter(Boolean)
+                .join(" ")}
             >
               {selKind === "photo" && selPhoto && (
                 <>
@@ -530,7 +566,16 @@ export default function Stage({
                   </button>
                 </>
               )}
-              <span className="mx-0.5 h-6 w-px bg-slate-200" aria-hidden />
+              {!(dock === "side" && wide) && (
+                <span
+                  className={
+                    dock === "side"
+                      ? "my-0.5 h-px w-6 bg-slate-200"
+                      : "mx-0.5 h-6 w-px bg-slate-200"
+                  }
+                  aria-hidden
+                />
+              )}
               <button
                 type="button"
                 className={`${toolBtn} text-rose-500 hover:bg-rose-50`}
