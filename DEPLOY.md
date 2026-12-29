@@ -60,6 +60,9 @@ git pull
 docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
 ```
 
+This updates the API and the web app together, API first. Keep it that way: the
+API rejects templates it does not know, so a newer web app needs the newer API.
+
 Database migrations run before the new API starts. If one fails, the API does
 not start: see `docker compose -f docker-compose.prod.yml --env-file .env.production logs setup`.
 Back up first.
