@@ -90,9 +90,9 @@ valentine-card/
 
 ### Prerequisites
 
-- **Node.js** 18+
+- **Node.js** 22+
 - **npm**
-- **Docker** & **Docker Compose** (for database)
+- **Docker** & **Docker Compose** (for the database and photo storage)
 
 ### Installation
 
@@ -103,41 +103,38 @@ valentine-card/
    cd valentine-card
    ```
 
-2. **Install dependencies**
+2. **Create the settings files**
 
    ```bash
+   cp .env.example .env
+   cp apps/api/.env.example apps/api/.env
+   cp apps/web/.env.example apps/web/.env
+   ```
+
+   Use the same database password and storage keys in `.env` and `apps/api/.env`.
+
+3. **Start the database and photo storage**
+
+   ```bash
+   docker compose up -d
+   ```
+
+4. **Set up and start the API**
+
+   ```bash
+   cd apps/api
    npm install
+   npm run db:migrate
+   npm run storage:setup
+   npm run dev
    ```
 
-3. **Start the database**
-
-   ```bash
-   docker-compose up -d
-   ```
-
-4. **Run database migrations**
-
-   ```bash
-   cd apps/api
-   npm prisma migrate deploy
-   ```
-
-5. **Start the development servers**
-
-   In separate terminals:
-
-   **Backend:**
-
-   ```bash
-   cd apps/api
-   npm dev
-   ```
-
-   **Frontend:**
+5. **Start the web app**, in another terminal
 
    ```bash
    cd apps/web
-   npm dev
+   npm install
+   npm run dev
    ```
 
 6. **Open your browser**
@@ -157,7 +154,7 @@ npm run dev
 
 ### Backend Development
 
-The API server uses nodemon for auto-restart on file changes.
+The API server uses tsx for auto-restart on file changes.
 
 ```bash
 cd apps/api
@@ -170,21 +167,21 @@ npm run dev
 
 ```bash
 cd apps/api
-npm prisma generate
+npx prisma generate
 ```
 
 **Create a new migration:**
 
 ```bash
 cd apps/api
-npm prisma migrate dev --name your_migration_name
+npx prisma migrate dev --name your_migration_name
 ```
 
 **Open Prisma Studio (Database GUI):**
 
 ```bash
 cd apps/api
-npm prisma studio
+npx prisma studio
 ```
 
 ## 🔒 Security Configuration
@@ -213,26 +210,11 @@ Rate limits (per IP, per 15 minutes): 100 requests overall, 30 uploads (photos, 
 
 Share `https://<api-host>/s/<slug>` on social media: it returns a tiny HTML page with Open Graph / Twitter tags (theme-specific title, description and static image; never the message or photos) and immediately redirects to the web app. It is sent with `X-Robots-Tag: noindex` and a strict per-route Content-Security-Policy (only its own hashed redirect script may run); all other helmet defaults are unchanged.
 
-### MinIO / object storage: public read + CORS
+### Object storage: public read + CORS
 
-Cards are rendered and exported in the browser with `<canvas>`. Images loaded from the bucket must be served with CORS headers (and loaded with `crossOrigin="anonymous"` on the web side), otherwise the canvas becomes "tainted" and export/download fails.
+`npm run storage:setup` creates the bucket and allows anonymous **read** only for the prefixes the app writes (`photos/`, `backgrounds/`, `cards/`). Listing and writing stay private.
 
-Allow anonymous **read** only for the prefixes the app writes (never the whole bucket, never write):
-
-```bash
-mc alias set local http://localhost:9000 "$MINIO_ACCESS_KEY" "$MINIO_SECRET_KEY"
-mc anonymous set download local/vday/photos
-mc anonymous set download local/vday/backgrounds
-mc anonymous set download local/vday/cards
-mc anonymous list local/vday   # should list only these three prefixes
-```
-
-CORS for the web origin(s) — MinIO (server-wide API setting; restart required):
-
-```bash
-mc admin config set local api cors_allow_origin="https://cards.example.com,http://localhost:5173"
-mc admin service restart local
-```
+Cards are rendered and exported in the browser with `<canvas>`. If the bucket is on a different origin from the web app, its images must be served with CORS headers, otherwise the canvas becomes "tainted" and export/download fails. The storage in `docker-compose.yml` already sends them, and the production setup serves everything from one origin.
 
 On S3 or other S3-compatible storage with per-bucket CORS, use a bucket CORS configuration such as:
 
@@ -253,19 +235,24 @@ On S3 or other S3-compatible storage with per-bucket CORS, use a bucket CORS con
 
 ## 📦 Building for Production
 
-### Build Frontend
+To run everything on one server with Docker and HTTPS, follow [DEPLOY.md](DEPLOY.md).
+
+To build and run the parts yourself:
 
 ```bash
 cd apps/web
-npm build
+npm ci
+VITE_API_URL=https://api.example.com npm run build   # static files in dist/
+
+cd ../api
+npm ci
+npm run build
+npm run db:migrate
+node dist/setupStorage.js
+NODE_ENV=production npm start
 ```
 
-### Build Backend
-
-```bash
-cd apps/api
-npm build
-```
+The API's settings are listed in `apps/api/.env.example`. The web host must serve `index.html` for unknown paths, because the app does its own routing.
 
 ## 🎨 Customization
 
