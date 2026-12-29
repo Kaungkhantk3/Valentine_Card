@@ -25,6 +25,8 @@ export type Template = {
   frames?: TEMPLATE_FRAME[]; // Optional - no frames means free placement
   defaultShape?: ShapeId;
   frameRotations?: number[];
+  /** Region of the background left clear for text (1080x1920 space). */
+  textArea?: { x: number; y: number; w: number; h: number };
 };
 
 const HEART_D =
@@ -115,5 +117,54 @@ export const templates: Record<string, Template> = {
     name: "Calendar Style",
     backgroundSrc: "/templates/t8.png",
     frames: [], // No frames
+  },
+
+  // Original SVG artwork drawn for this project (no third-party art or fonts).
+  "val-love-letter": {
+    id: "val-love-letter",
+    name: "Love Letter",
+    backgroundSrc: "/templates-generated/val-love-letter.svg",
+    frames: [{ kind: "path", x: 240, y: 430, w: 600, h: 600, d: HEART_D }],
+    defaultShape: "square",
+    textArea: { x: 120, y: 110, w: 840, h: 220 },
+  },
+
+  "val-photo-booth": {
+    id: "val-photo-booth",
+    name: "Photo Booth",
+    backgroundSrc: "/templates-generated/val-photo-booth.svg",
+    frames: [
+      { kind: "path", x: 330, y: 105, w: 420, h: 420, d: HEART_D },
+      { kind: "path", x: 330, y: 555, w: 420, h: 420, d: HEART_D },
+      { kind: "path", x: 330, y: 1005, w: 420, h: 420, d: HEART_D },
+    ],
+    defaultShape: "square",
+    textArea: { x: 90, y: 1590, w: 900, h: 260 },
+  },
+
+  "val-rose-garden": {
+    id: "val-rose-garden",
+    name: "Rose Garden",
+    backgroundSrc: "/templates-generated/val-rose-garden.svg",
+    frames: [{ kind: "path", x: 220, y: 560, w: 640, h: 640, d: HEART_D }],
+    defaultShape: "circle",
+    textArea: { x: 150, y: 1360, w: 780, h: 220 },
+  },
+
+  "val-our-song": {
+    id: "val-our-song",
+    name: "Our Song",
+    backgroundSrc: "/templates-generated/val-our-song.svg",
+    frames: [{ kind: "path", x: 320, y: 540, w: 440, h: 440, d: HEART_D }],
+    defaultShape: "circle",
+    textArea: { x: 120, y: 1480, w: 840, h: 280 },
+  },
+
+  "val-heart-balloons": {
+    id: "val-heart-balloons",
+    name: "Heart Balloons",
+    backgroundSrc: "/templates-generated/val-heart-balloons.svg",
+    frames: [], // No frames
+    textArea: { x: 120, y: 850, w: 840, h: 200 },
   },
 };

@@ -116,7 +116,7 @@ export const CUSTOM_TEMPLATE_ID = "custom";
 /**
  * Template used to draw a card, for every surface (CardRenderer, renderCard):
  *  - "custom": the card's own bgUrl as background, no frames (free placement)
- *  - any theme template (xmas-*, ny-*, t1..t8) via findTemplate
+ *  - any theme template (xmas-*, ny-*, val-*, t1..t8) via findTemplate
  *  - unknown ids: the legacy getTemplate fallback (t1)
  */
 export function resolveCardTemplate(

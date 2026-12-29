@@ -213,10 +213,10 @@ check("bg url: backgrounds/ accepted only for bg; photos/ only for photos", () =
 });
 
 check("templateId: allowlist pattern", () => {
-  for (const id of ["t1", "t8", "xmas-1", "xmas-snowy-night", "ny-2027", "ny-gold", "custom"]) {
+  for (const id of ["t1", "t8", "val-love-letter", "xmas-1", "xmas-snowy-night", "ny-2027", "ny-gold", "custom"]) {
     assert.ok(TEMPLATE_ID_RE.test(id), id);
   }
-  for (const id of ["t0", "t9", "t10", "T1", "xmas-", "xmas-UPPER", "xmas-a_b", "ny-" + "a".repeat(21), "custom2", "../t1", "", "valentine"]) {
+  for (const id of ["t0", "t9", "t10", "T1", "val-", "val-UPPER", "xmas-", "xmas-UPPER", "xmas-a_b", "ny-" + "a".repeat(21), "custom2", "../t1", "", "valentine"]) {
     assert.equal(TEMPLATE_ID_RE.test(id), false, id);
   }
 });
