@@ -19,7 +19,7 @@ const H = 1920;
 // Fallback copy of the API contract (apps/api/src/lib/validation.ts); the real
 // module is preferred when the api workspace (and its deps) is present.
 let contract = {
-  TEMPLATE_ID_RE: /^(t[1-8]|xmas-[a-z0-9-]{1,20}|ny-[a-z0-9-]{1,20}|custom)$/,
+  TEMPLATE_ID_RE: /^(t[1-8]|val-[a-z0-9-]{1,20}|xmas-[a-z0-9-]{1,20}|ny-[a-z0-9-]{1,20}|custom)$/,
   THEME_IDS: ["valentine", "christmas", "newyear"] as readonly string[],
   STICKER_IDS: [] as readonly string[],
   stickerSrcFor: null as null | ((id: string) => string | null),

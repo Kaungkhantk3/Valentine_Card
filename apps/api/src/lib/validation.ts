@@ -121,10 +121,10 @@ export function isAllowedSticker(stickerId: string, src: string): boolean {
 }
 
 // [wp1] Template ids: the 8 valentine templates (t1..t8, see
-// apps/web/src/pages/create/templates.ts), seasonal "xmas-*" / "ny-*", and
+// apps/web/src/pages/create/templates.ts), "val-*", seasonal "xmas-*" / "ny-*", and
 // "custom" (= user-uploaded background; requires bgUrl).
 export const TEMPLATE_ID_RE =
-  /^(t[1-8]|xmas-[a-z0-9-]{1,20}|ny-[a-z0-9-]{1,20}|custom)$/;
+  /^(t[1-8]|val-[a-z0-9-]{1,20}|xmas-[a-z0-9-]{1,20}|ny-[a-z0-9-]{1,20}|custom)$/;
 export const CUSTOM_TEMPLATE_ID = "custom";
 
 /** [wp1] Object prefixes a card may reference by URL. */

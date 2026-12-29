@@ -22,7 +22,7 @@ export const valentine: Theme = {
     body: FONT_STACKS.modern,
     handwritten: FONT_STACKS.handwritten,
   },
-  // Same Template objects, in templates.ts order (t1..t8).
+  // Same Template objects, in templates.ts order (t1..t8, then val-*).
   templates: Object.values(templates),
   defaultTemplateId: "t1",
   stickers: STICKERS,

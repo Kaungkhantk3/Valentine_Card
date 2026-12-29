@@ -37,7 +37,7 @@ export function getTheme(id: string | null | undefined): Theme {
 
 /**
  * Theme implied by a templateId: "xmas-*" -> christmas, "ny-*" -> newyear,
- * everything else (t1..t8, "custom", unknown) -> valentine.
+ * everything else (t1..t8, "val-*", "custom", unknown) -> valentine.
  * Prefer the card's own themeId when present (custom backgrounds can be any theme).
  */
 export function themeFromTemplateId(templateId: string | null | undefined): Theme {
